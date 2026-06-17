@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "GPOPS: Global-Potential Online Pareto Scheduling for Deadline-Constrained Multi-Workflow Execution in IaaS Clouds"
+version: "0.1.0"
+repository-code: "https://github.com/liboyi0601-boop/gpops-online-multiworkflow-cloud"
+authors:
+  - family-names: "Li"
+    given-names: "Boyi"
+preferred-citation:
+  type: article
+  title: "GPOPS: Global-Potential Online Pareto Scheduling for Deadline-Constrained Multi-Workflow Execution in IaaS Clouds"
+  authors:
+    - family-names: "Li"
+      given-names: "Boyi"
+  year: 2026

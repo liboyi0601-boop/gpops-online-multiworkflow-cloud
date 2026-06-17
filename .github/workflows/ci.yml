@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build
+        run: scripts/build.sh
+      - name: Smoke
+        run: scripts/run_smoke.sh
+      - name: Upload smoke outputs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-outputs
+          path: outputs/smoke
