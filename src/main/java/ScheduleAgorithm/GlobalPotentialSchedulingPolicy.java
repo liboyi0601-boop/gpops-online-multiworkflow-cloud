@@ -24,6 +24,7 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 	}
 
 	private final Mode mode;
+	private final ComponentWeights weights;
 	private final NosfBaselinePolicy nosfReference;
 	private final Audit audit;
 	private final Map<String, Double> successorCriticalPathCache;
@@ -36,7 +37,13 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 
 	public GlobalPotentialSchedulingPolicy(Mode mode)
 	{
+		this(mode, ComponentWeights.full());
+	}
+
+	public GlobalPotentialSchedulingPolicy(Mode mode, ComponentWeights weights)
+	{
 		this.mode = mode == null ? Mode.STRICT : mode;
+		this.weights = weights == null ? ComponentWeights.full() : weights;
 		this.nosfReference = new NosfBaselinePolicy();
 		this.audit = new Audit();
 		this.successorCriticalPathCache = new LinkedHashMap<String, Double>();
@@ -517,13 +524,13 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		boolean bootInfeasible = candidate.getCandidateKind() == VmCandidateKind.LEASE_NEW_VM_TYPE
 				&& StaticfinalTags.currentTime + StaticfinalTags.createVmTime
 					+ wTask.getExecutionTimeWithConfidency() > task.getSubDeadline();
-		double globalPotential = costNorm
-				+ deadlineShadow * signedWorkflowRisk
-				+ (deadlineShadow + 1.0) * workflowPositiveRisk
-				+ 0.8 * positiveTailRisk
-				+ 0.6 * criticalPathRisk
-				+ 0.35 * opportunityCost
-				- 0.50 * reuseReward;
+		double globalPotential = weights.committedCostWeight * costNorm
+				+ weights.signedDeadlineRiskWeight * deadlineShadow * signedWorkflowRisk
+				+ weights.positiveDeadlineRiskWeight * (deadlineShadow + 1.0) * workflowPositiveRisk
+				+ weights.positiveDeadlineRiskWeight * 0.8 * positiveTailRisk
+				+ weights.successorCriticalPathWeight * 0.6 * criticalPathRisk
+				+ weights.resourceOpportunityCostWeight * 0.35 * opportunityCost
+				- weights.paidResidualReuseRewardWeight * 0.50 * reuseReward;
 		double slackAfter = task.getSubDeadline() - candidate.getEstimatedFinishTimeIfAssigned();
 		return new CandidatePotential(candidate.getEstimatedFinishTimeIfAssigned(), positiveTailRisk,
 				workflowPositiveRisk, countRisk, criticalPathRisk, opportunityCost, reuseReward, deadlineShadow,
@@ -665,6 +672,67 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		{
 			this.candidate = candidate;
 			this.source = source;
+		}
+	}
+
+	public static final class ComponentWeights
+	{
+		private final String variantKey;
+		private final double committedCostWeight;
+		private final double signedDeadlineRiskWeight;
+		private final double positiveDeadlineRiskWeight;
+		private final double successorCriticalPathWeight;
+		private final double resourceOpportunityCostWeight;
+		private final double paidResidualReuseRewardWeight;
+
+		private ComponentWeights(String variantKey, double committedCostWeight,
+				double signedDeadlineRiskWeight, double positiveDeadlineRiskWeight,
+				double successorCriticalPathWeight,
+				double resourceOpportunityCostWeight,
+				double paidResidualReuseRewardWeight)
+		{
+			this.variantKey = variantKey;
+			this.committedCostWeight = committedCostWeight;
+			this.signedDeadlineRiskWeight = signedDeadlineRiskWeight;
+			this.positiveDeadlineRiskWeight = positiveDeadlineRiskWeight;
+			this.successorCriticalPathWeight = successorCriticalPathWeight;
+			this.resourceOpportunityCostWeight = resourceOpportunityCostWeight;
+			this.paidResidualReuseRewardWeight = paidResidualReuseRewardWeight;
+		}
+
+		public static ComponentWeights full()
+		{
+			return new ComponentWeights("full", 1.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+		}
+
+		public static ComponentWeights withoutCommittedCost()
+		{
+			return new ComponentWeights("without-committed-cost", 0.0, 1.0, 1.0, 1.0, 1.0, 1.0);
+		}
+
+		public static ComponentWeights withoutPositiveRisk()
+		{
+			return new ComponentWeights("without-positive-risk", 1.0, 1.0, 0.0, 1.0, 1.0, 1.0);
+		}
+
+		public static ComponentWeights withoutSuccessorCriticalPath()
+		{
+			return new ComponentWeights("without-successor-critical-path", 1.0, 1.0, 1.0, 0.0, 1.0, 1.0);
+		}
+
+		public static ComponentWeights withoutResourceOpportunityCost()
+		{
+			return new ComponentWeights("without-resource-opportunity-cost", 1.0, 1.0, 1.0, 1.0, 0.0, 1.0);
+		}
+
+		public static ComponentWeights withoutPaidResidualReuse()
+		{
+			return new ComponentWeights("without-paid-residual-reuse", 1.0, 1.0, 1.0, 1.0, 1.0, 0.0);
+		}
+
+		public String getVariantKey()
+		{
+			return variantKey;
 		}
 	}
 

@@ -19,7 +19,9 @@ Main signals:
 
 The repository is designed to run from the repository root without absolute local paths.  Random mixed workloads are generated deterministically from seeds.  Full paper-scale results are intentionally written under `results/` or `outputs/`, which are ignored by git.
 
-RMWS-style, ROSA-style, and IC-PCPD2-style are **source-compatible / paper-formula-inspired adapters**, not official code from the original authors.
+Current artifact status: **GPOPS clean reproducibility pre-release**.  The code can rebuild and regenerate the main clean experiment outputs, but it should not yet be described as a complete paper-grade open-source reproduction artifact until release visibility, dataset licensing, and extended ablation/sensitivity evidence are finalized.
+
+RMWS-style, ROSA-style, and IC-PCPD2-style are **source-compatible / paper-formula-inspired adapters**, not official code from the original authors.  The default main script reports NOSF, RMWS-style, and GPOPS.  ROSA-style and IC-PCPD2-style remain available only as diagnostic adapters.
 
 ## Quick Start
 
@@ -36,11 +38,11 @@ The smoke test runs one small mixed workload and verifies that all CSV/JSON outp
 
 | Method key | Role | Reproduction boundary |
 |---|---|---|
-| `nosf-original` | Protected online baseline | Project implementation |
-| `rmws-style-source-compatible` | RMWS-style online risk baseline | Source-compatible reimplementation, not official RMWS |
-| `global-potential-42a-pareto-v1` | Proposed GPOPS / 42A v2 | Proposed method |
-| `rosa-original` | ROSA-style adapter | Source-compatible adapter, not official ROSA |
-| `ic-pcpd2-original` | IC-PCPD2-style adapter | Source-compatible adapter, not official IC-PCPD2 |
+| `nosf-original` | Main protected online baseline | Project implementation |
+| `rmws-style-source-compatible` | Main RMWS-style online risk baseline | Source-compatible reimplementation, not official RMWS |
+| `global-potential-42a-pareto-v1` | Main proposed GPOPS / 42A v2 | Proposed method |
+| `rosa-original` | Optional diagnostic adapter | Source-compatible adapter, not official ROSA |
+| `ic-pcpd2-original` | Optional diagnostic adapter | Source-compatible adapter, not official IC-PCPD2 |
 
 ## Workloads
 
@@ -57,6 +59,8 @@ The default seeds are:
 ```
 
 Workflow arrivals follow a deterministic Poisson-style online process controlled by seed and `arrivalLambda=0.2`.
+
+Execution-time variance is controlled by `--execution-variance`.  Transfer-size variance is controlled by `--transfer-variance` and is applied to cloned workflow dependency edges before the transient `.dat` workload is written.
 
 ## Metrics
 
@@ -94,6 +98,15 @@ Expected CSV outputs in `results/main_mixed_scale/`:
 - `algorithm44_runtime_summary.csv`
 
 The runner also writes `algorithm44_summary.json`, `recommendation.json`, and `algorithm44_summary.md`.
+
+Bounded ablation and sensitivity entrypoints are provided:
+
+```bash
+scripts/run_ablation.sh
+scripts/run_sensitivity.sh
+```
+
+They intentionally use smaller default grids than the main paper-scale run.
 
 ## Known Limitations
 

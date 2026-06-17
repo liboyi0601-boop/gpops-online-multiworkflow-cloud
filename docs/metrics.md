@@ -9,6 +9,10 @@ Primary table metrics:
 - SuccessRate
 - runtime / scheduling time
 
+`PositiveTimeViolation` is computed as
+`mean_w max(0, finish(w)-deadline(w)) / max(1, deadline(w)-arrival(w))`.
+Early finishes do not cancel late finishes.
+
 Auxiliary paper-aligned signed metrics:
 
 - TimeViolation

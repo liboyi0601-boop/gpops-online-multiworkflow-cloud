@@ -19,10 +19,10 @@ The estimator records:
 ## Successor Critical Path
 
 For task `i`, the successor critical-path proxy is the longest estimated
-remaining downstream path:
+remaining downstream path after `i`:
 
 ```text
-scp(i) = runtime(i) + max_{j in succ(i)} (transfer(i,j) + scp(j))
+scp(i) = max_{j in succ(i)} (transfer(i,j) + runtime(j) + scp(j))
 ```
 
 ## Positive Deadline Risk
@@ -30,7 +30,9 @@ scp(i) = runtime(i) + max_{j in succ(i)} (transfer(i,j) + scp(j))
 Positive deadline risk does not let early completion cancel late completion:
 
 ```text
-positiveRisk(w) = max(0, estimatedFinish(w) - deadline(w)) / deadline(w)
+positiveRisk(w) =
+  max(0, estimatedFinish(w) - deadline(w))
+  / max(1, deadline(w) - arrival(w))
 ```
 
 ## Resource Opportunity Cost
@@ -53,24 +55,29 @@ only reward.
 
 ## Global Potential
 
-The implemented resource score combines lower-is-better risk/cost terms and
-higher-is-better reuse terms:
+The implemented resource score is a lower-is-better potential.  Cost, deadline
+risk, critical-path risk, and opportunity cost increase the potential; paid
+residual reuse lowers it:
 
 ```text
 G(t,v) =
-  - committedIncrementalCost
-  - positiveDeadlineRisk
-  - successorCriticalPathRisk
-  - resourceOpportunityCost
-  + paidResidualReuseReward
+  + committedIncrementalCostNorm
+  + deadlineShadow * signedWorkflowDeadlineRisk
+  + positiveWorkflowDeadlineRisk
+  + positiveTailDeadlineRisk
+  + successorCriticalPathRisk
+  + resourceOpportunityCost
+  - paidResidualReuseReward
 ```
 
-Weights are encoded in `GlobalPotentialSchedulingPolicy`.
+The selected action minimizes `G(t,v)` among the bounded candidate pool after
+the safety shield.  Ablation variants in `run_ablation.sh` set one component
+weight to zero while preserving the same runner and metric pipeline.
 
 ## Metrics
 
 ```text
-PositiveTimeViolation = mean_w max(0, finish(w)-deadline(w)) / deadline(w)
+PositiveTimeViolation = mean_w max(0, finish(w)-deadline(w)) / max(1, deadline(w)-arrival(w))
 TimeViolation        = signed paper-aligned violation ratio
 CountViolation       = missedDeadlineWorkflowCount / workflowCount
 SuccessRate          = 1 - CountViolation

@@ -1,5 +1,10 @@
 # Artifact Evaluation Checklist
 
+Status: clean reproducibility pre-release.  The default scripts regenerate the
+main clean GPOPS comparison and bounded ablation/sensitivity outputs, but the
+repository should not be advertised as a complete official-baseline artifact
+until public release and dataset-source notes are finalized.
+
 ## Requirements
 
 - Java 8-compatible compiler or newer JDK
@@ -12,6 +17,8 @@
 scripts/build.sh
 scripts/run_smoke.sh
 scripts/run_main_mixed_scale.sh
+scripts/run_ablation.sh
+scripts/run_sensitivity.sh
 python3 scripts/summarize_results.py results/main_mixed_scale
 ```
 
@@ -30,6 +37,10 @@ python3 scripts/summarize_results.py results/main_mixed_scale
 Use `PositiveTimeViolation`, `CountViolation`, `SuccessRate`, and cost deltas in
 `algorithm44_method_summary.csv`.  Runtime overhead is reported separately and
 should be interpreted as a limitation.
+
+The default main methods are NOSF, RMWS-style, and GPOPS.  ROSA-style and
+IC-PCPD2-style adapters are diagnostic only and should not be treated as
+official reproduced baselines.
 
 ## Cleaning
 

@@ -57,8 +57,8 @@ public final class Algorithm44PaperScaleMixedMainRunner
 	private static double transferVarianceBeta = 0.2;
 	private static final double VAR_DEVIATION = 1.0;
 	private static final int ROSA_RUNTIME_BLOCKED_MIN_SCALE = 1000;
-	private static String[] methods = new String[] {"nosf-original", "rosa-original",
-			"ic-pcpd2-original", "rmws-style-source-compatible", "global-potential-42a-pareto-v1"};
+	private static String[] methods = new String[] {"nosf-original",
+			"rmws-style-source-compatible", "global-potential-42a-pareto-v1"};
 	private static final double POSITIVE_VIOLATION_TOLERANCE = 0.005;
 	private static final String METRIC_SET = "PositiveTimeViolation-primary RMWS-style paper-scale mixed metrics";
 	private static final String[] MIXED_XML_FILES = new String[] {
@@ -281,6 +281,35 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		{
 			return "global-potential-42a-pareto-v1";
 		}
+		if("gpops-strict".equals(normalized) || "global-potential-strict".equals(normalized))
+		{
+			return "global-potential-strict";
+		}
+		if("gpops-without-committed-cost".equals(normalized)
+				|| "global-potential-without-committed-cost".equals(normalized))
+		{
+			return "global-potential-without-committed-cost";
+		}
+		if("gpops-without-positive-risk".equals(normalized)
+				|| "global-potential-without-positive-risk".equals(normalized))
+		{
+			return "global-potential-without-positive-risk";
+		}
+		if("gpops-without-successor-critical-path".equals(normalized)
+				|| "global-potential-without-successor-critical-path".equals(normalized))
+		{
+			return "global-potential-without-successor-critical-path";
+		}
+		if("gpops-without-resource-opportunity-cost".equals(normalized)
+				|| "global-potential-without-resource-opportunity-cost".equals(normalized))
+		{
+			return "global-potential-without-resource-opportunity-cost";
+		}
+		if("gpops-without-paid-residual-reuse".equals(normalized)
+				|| "global-potential-without-paid-residual-reuse".equals(normalized))
+		{
+			return "global-potential-without-paid-residual-reuse";
+		}
 		return method;
 	}
 
@@ -434,10 +463,11 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			algorithm.submitWorkflowList(workflows);
 			algorithm.ScheduleWorkflow_By_NOSF();
 		}
-		else if("global-potential-42a-pareto-v1".equals(methodKey))
+		else if(isGlobalPotentialMethod(methodKey))
 		{
 			GlobalPotentialSchedulingPolicy policy =
-					new GlobalPotentialSchedulingPolicy(GlobalPotentialSchedulingPolicy.Mode.PARETO_V1);
+					new GlobalPotentialSchedulingPolicy(globalPotentialMode(methodKey),
+							globalPotentialWeights(methodKey));
 			PolicyEnabledNosfAlgorithms algorithm =
 					new PolicyEnabledNosfAlgorithms(new NoOpSchedulingTraceRecorder(), null, policy);
 			algorithm.submitWorkflowList(workflows);
@@ -450,6 +480,45 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return ResultRow.from(scale, runSeed, workloadPath, methodKey, workflows,
 				System.currentTimeMillis() - start, globalPotentialAudit);
+	}
+
+	private static boolean isGlobalPotentialMethod(String methodKey)
+	{
+		return "global-potential-42a-pareto-v1".equals(methodKey)
+				|| "global-potential-strict".equals(methodKey)
+				|| methodKey.startsWith("global-potential-without-");
+	}
+
+	private static GlobalPotentialSchedulingPolicy.Mode globalPotentialMode(String methodKey)
+	{
+		return "global-potential-strict".equals(methodKey)
+				? GlobalPotentialSchedulingPolicy.Mode.STRICT
+				: GlobalPotentialSchedulingPolicy.Mode.PARETO_V1;
+	}
+
+	private static GlobalPotentialSchedulingPolicy.ComponentWeights globalPotentialWeights(String methodKey)
+	{
+		if("global-potential-without-committed-cost".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutCommittedCost();
+		}
+		if("global-potential-without-positive-risk".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutPositiveRisk();
+		}
+		if("global-potential-without-successor-critical-path".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutSuccessorCriticalPath();
+		}
+		if("global-potential-without-resource-opportunity-cost".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutResourceOpportunityCost();
+		}
+		if("global-potential-without-paid-residual-reuse".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutPaidResidualReuse();
+		}
+		return GlobalPotentialSchedulingPolicy.ComponentWeights.full();
 	}
 
 	private static void resetRuntimeValues(int scale)
@@ -484,7 +553,8 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			for(int index = 0; index < arrivingWorkflowCount && workflows.size() < workflowCount; index++)
 			{
 				Workflow template = templates.get(random.nextInt(templates.size()));
-				List<WTask> copiedTasks = cloneWorkflowTasks(template, workflowId);
+				List<WTask> copiedTasks = cloneWorkflowTasks(template, workflowId,
+						new Random(seed + 7919L * (workflowId + 1L)));
 				bindTaskDependencies(copiedTasks);
 				int deadline = (int)(arrivalTime + template.getMakespan() * StaticfinalTags.deadlineBase);
 				Workflow workflow = new Workflow(workflowId, template.getWorkflowName(), arrivalTime,
@@ -659,7 +729,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		return copied;
 	}
 
-	private static List<WTask> cloneWorkflowTasks(Workflow template, int workflowId)
+	private static List<WTask> cloneWorkflowTasks(Workflow template, int workflowId, Random transferRandom)
 	{
 		List<WTask> copiedTasks = new ArrayList<WTask>();
 		for(WTask task: template.getTaskList())
@@ -671,7 +741,67 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			copiedTask.getSuccessorIDList().addAll(copyConstraintList(task.getSuccessorIDList()));
 			copiedTasks.add(copiedTask);
 		}
+		applySeededTransferVariance(copiedTasks, transferRandom);
 		return copiedTasks;
+	}
+
+	private static void applySeededTransferVariance(List<WTask> tasks, Random random)
+	{
+		if(transferVarianceBeta <= 0.0)
+		{
+			return;
+		}
+		Map<String, Integer> variedEdgeSizes = new LinkedHashMap<String, Integer>();
+		for(WTask child: tasks)
+		{
+			for(Constraint parent: child.getParentIDList())
+			{
+				String key = edgeKey(parent.getTaskId(), child.getTaskId());
+				if(!variedEdgeSizes.containsKey(key))
+				{
+					variedEdgeSizes.put(key, Integer.valueOf(variedTransferSize(parent.getDataSize(), random)));
+				}
+			}
+		}
+		for(WTask task: tasks)
+		{
+			List<Constraint> variedParents = new ArrayList<Constraint>();
+			for(Constraint parent: task.getParentIDList())
+			{
+				String key = edgeKey(parent.getTaskId(), task.getTaskId());
+				Integer dataSize = variedEdgeSizes.get(key);
+				variedParents.add(new Constraint(parent.getTaskId(),
+						dataSize == null ? parent.getDataSize() : dataSize.intValue()));
+			}
+			task.getParentIDList().clear();
+			task.getParentIDList().addAll(variedParents);
+
+			List<Constraint> variedSuccessors = new ArrayList<Constraint>();
+			for(Constraint successor: task.getSuccessorIDList())
+			{
+				String key = edgeKey(task.getTaskId(), successor.getTaskId());
+				Integer dataSize = variedEdgeSizes.get(key);
+				variedSuccessors.add(new Constraint(successor.getTaskId(),
+						dataSize == null ? successor.getDataSize() : dataSize.intValue()));
+			}
+			task.getSuccessorIDList().clear();
+			task.getSuccessorIDList().addAll(variedSuccessors);
+		}
+	}
+
+	private static String edgeKey(String parentTaskId, String childTaskId)
+	{
+		return parentTaskId + "->" + childTaskId;
+	}
+
+	private static int variedTransferSize(int baseSize, Random random)
+	{
+		double multiplier = 1.0 + random.nextGaussian() * transferVarianceBeta;
+		if(multiplier < 0.05)
+		{
+			multiplier = 0.05;
+		}
+		return Math.max(1, (int)Math.round(Math.max(1, baseSize) * multiplier));
 	}
 
 	private static void bindTaskDependencies(List<WTask> tasks)
@@ -832,8 +962,8 @@ public final class Algorithm44PaperScaleMixedMainRunner
 						String.valueOf(row.deadlineSafetyPass), String.valueOf(row.trueFailure),
 						String.valueOf(row.signedOnlyRegression), "0", "0", "false", "false", "false",
 						String.valueOf("rmws-style-source-compatible".equals(row.methodKey)),
-						String.valueOf("global-potential-42a-pareto-v1".equals(row.methodKey)), "false",
-						String.valueOf("global-potential-42a-pareto-v1".equals(row.methodKey)), "false"));
+						String.valueOf(isGlobalPotentialMethod(row.methodKey)), "false",
+						String.valueOf(isGlobalPotentialMethod(row.methodKey)), "false"));
 			}
 		}
 	}
@@ -1009,6 +1139,9 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		summary.put("varDeviation", Double.valueOf(VAR_DEVIATION));
 		summary.put("exactRmwsReproduction", Boolean.FALSE);
 		summary.put("sourceCompatibleRmwsStyle", Boolean.TRUE);
+		summary.put("officialRosaReproduction", Boolean.FALSE);
+		summary.put("officialIcPcpd2Reproduction", Boolean.FALSE);
+		summary.put("diagnosticAdapters", Arrays.asList("rosa-original", "ic-pcpd2-original"));
 		summary.put("performanceClaim", Boolean.FALSE);
 		summary.put("usedOutcomeForSelectionRows", Integer.valueOf(0));
 		summary.put("methodSummaries", aggregateMap(methodAggregates));
@@ -1023,6 +1156,9 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				"Review 10-seed mixed-scale stability, then run ablation and gamma/alpha/beta sensitivity.");
 		recommendation.put("exactRmwsReproduction", Boolean.FALSE);
 		recommendation.put("sourceCompatibleRmwsStyle", Boolean.TRUE);
+		recommendation.put("officialRosaReproduction", Boolean.FALSE);
+		recommendation.put("officialIcPcpd2Reproduction", Boolean.FALSE);
+		recommendation.put("diagnosticAdapters", Arrays.asList("rosa-original", "ic-pcpd2-original"));
 		recommendation.put("positiveTimeViolationPrimary", Boolean.TRUE);
 		recommendation.put("performanceClaim", Boolean.FALSE);
 		JsonSupport.writeJson(OUTPUT_DIR.resolve("recommendation.json"), recommendation);
