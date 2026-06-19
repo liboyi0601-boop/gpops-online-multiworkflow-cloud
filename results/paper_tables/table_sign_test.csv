@@ -1,0 +1,16 @@
+experimentName,comparison,metric,methodA,methodB,numPairs,meanDelta,medianDelta,wins,ties,losses,pairedTTestPValue,wilcoxonPValue,significantAt005,twoSidedSignTestP
+all-loaded-paper-results,GPOPS-vs-NOSF,totalRentalCost,global-potential-42a-pareto-v1,nosf-original,330,-2492.0555636365,-710.5485000000,300,0,30,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-NOSF,positiveTimeViolationRatio,global-potential-42a-pareto-v1,nosf-original,330,-0.0040491949,-0.0015412230,285,0,45,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-NOSF,countViolationRatio,global-potential-42a-pareto-v1,nosf-original,330,-0.1098080808,-0.1050000000,330,0,0,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-NOSF,successRatePercent,global-potential-42a-pareto-v1,nosf-original,330,10.9808080808,10.5000000000,330,0,0,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-NOSF,runtimeMs,global-potential-42a-pareto-v1,nosf-original,330,250812.5424242424,80881.5000000000,0,0,330,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-RMWS-style,totalRentalCost,global-potential-42a-pareto-v1,rmws-style-source-compatible,320,-1998.5506031252,-782.8500000002,279,0,41,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-RMWS-style,positiveTimeViolationRatio,global-potential-42a-pareto-v1,rmws-style-source-compatible,320,0.0005857362,-0.0005707439,221,0,99,0.0308931383,0.0000112209,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-RMWS-style,countViolationRatio,global-potential-42a-pareto-v1,rmws-style-source-compatible,320,-0.0188260417,-0.0200000000,237,19,64,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-RMWS-style,successRatePercent,global-potential-42a-pareto-v1,rmws-style-source-compatible,320,1.8826041667,2.0000000000,237,19,64,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,GPOPS-vs-RMWS-style,runtimeMs,global-potential-42a-pareto-v1,rmws-style-source-compatible,320,230170.5031250000,79352.5000000000,0,0,320,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,RMWS-style-vs-NOSF,totalRentalCost,rmws-style-source-compatible,nosf-original,320,-476.9577374999,-118.7040000000,187,0,133,0.0862149595,0.0000059363,true,0.0029891613
+all-loaded-paper-results,RMWS-style-vs-NOSF,positiveTimeViolationRatio,rmws-style-source-compatible,nosf-original,320,-0.0047159180,-0.0012916183,271,0,49,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,RMWS-style-vs-NOSF,countViolationRatio,rmws-style-source-compatible,nosf-original,320,-0.0914604167,-0.0835000000,317,1,2,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,RMWS-style-vs-NOSF,successRatePercent,rmws-style-source-compatible,nosf-original,320,9.1460416667,8.3500000000,317,1,2,0.0000000000,0.0000000000,true,0.0000000000
+all-loaded-paper-results,RMWS-style-vs-NOSF,runtimeMs,rmws-style-source-compatible,nosf-original,320,18973.0687500000,2767.0000000000,1,0,319,0.0000000000,0.0000000000,true,0.0000000000
