@@ -1,0 +1,16 @@
+parameterValue,methodKey,rowCount,mean_totalRentalCost,mean_positiveTimeViolationRatio,mean_countViolationRatio,mean_successRatePercent
+0.05,nosf-original,10,5179.987,0.00404998975,0.1984,80.16
+0.05,rmws-style-source-compatible,10,3731.2681,0.0038060618,0.1286,87.14
+0.05,global-potential-42a-pareto-v1,10,3176.156,0.0030427206,0.0805,91.95
+0.1,nosf-original,10,3742.9538,0.0054655405,0.1951,80.49
+0.1,rmws-style-source-compatible,10,3819.3263,0.0040000312,0.1318,86.82
+0.1,global-potential-42a-pareto-v1,10,3207.2141,0.0029716533,0.0997,90.03
+0.2,nosf-original,10,3645.3885,0.0048514022,0.2209,77.91
+0.2,rmws-style-source-compatible,10,3787.6537,0.00424281985,0.1384,86.16
+0.2,global-potential-42a-pareto-v1,10,3267.5666,0.0034092845,0.117,88.3
+0.4,nosf-original,10,3955.0301,0.00569381135,0.2308,76.92
+0.4,rmws-style-source-compatible,10,3923.4616,0.00456142595,0.1478,85.22
+0.4,global-potential-42a-pareto-v1,10,2992.0972,0.004161892,0.135,86.5
+0.8,nosf-original,10,4571.2249,0.00593267005,0.2493,75.07
+0.8,rmws-style-source-compatible,10,4225.6333,0.0046136066,0.1539,84.61
+0.8,global-potential-42a-pareto-v1,10,3013.2884,0.00428489325,0.1431,85.69

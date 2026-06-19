@@ -2,7 +2,7 @@
   "status": "lightweight-paper-artifact-manifest",
   "generatedAtUtc": "2026-06-19T07:41:20.847575+00:00",
   "repository": "liboyi0601-boop/gpops-online-multiworkflow-cloud",
-  "branchAtGeneration": "codex/paper-scale-artifact-tables",
+  "branchAtGeneration": "paper-scale-artifact-tables",
   "headCommitAtGeneration": "679a7d99ede200f65fb94491d8f24d7aeb0599b4",
   "javaVersion": "openjdk version \"26\" 2026-03-17",
   "pythonVersion": "3.14.3",
@@ -70,7 +70,7 @@
     },
     "statisticalTests": "paired t normal approximation, Wilcoxon signed-rank normal approximation, and sign test using Python standard library"
   },
-  "fileCount": 14,
+  "fileCount": 13,
   "files": [
     {
       "path": "results/paper_tables/paper_experiment_summary.json",
@@ -101,11 +101,6 @@
       "path": "results/paper_tables/table_main_overall.csv",
       "sha256": "93aa6b3c00f7ad66605eb21d411b25af1aa8e8c7fddb5fda51fda7530844c27d",
       "bytes": 9070
-    },
-    {
-      "path": "results/paper_tables/table_nosf_style.csv",
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "bytes": 0
     },
     {
       "path": "results/paper_tables/table_runtime.csv",

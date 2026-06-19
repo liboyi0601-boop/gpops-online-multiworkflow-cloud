@@ -538,7 +538,11 @@ def main():
 
     write_csv(out_dir / "table_main_overall.csv", summarize(main_rows, ["methodKey"]))
     write_csv(out_dir / "table_main_by_scale.csv", summarize(main_rows, ["scale", "methodKey"]))
-    write_csv(out_dir / "table_nosf_style.csv", summarize(nosf_style_rows, ["experiment", "family", "methodKey"]))
+    nosf_style_table = out_dir / "table_nosf_style.csv"
+    if nosf_style_rows:
+        write_csv(nosf_style_table, summarize(nosf_style_rows, ["experiment", "family", "methodKey"]))
+    elif nosf_style_table.exists():
+        nosf_style_table.unlink()
     write_csv(out_dir / "table_sensitivity_alpha.csv",
               summarize(sensitivity_rows_with_main_anchor(rows, "executionVarianceAlpha", "0.20"),
                         ["parameterValue", "scale", "methodKey"]))

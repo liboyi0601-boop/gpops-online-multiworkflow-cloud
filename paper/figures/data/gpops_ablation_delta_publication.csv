@@ -1,0 +1,6 @@
+methodKey,rowCount,mean_deltaCostVsFullGpops,mean_deltaCountViolationVsFullGpops,mean_deltaSuccessRateVsFullGpops
+global-potential-without-committed-cost,10,242.184,-0.0003,0.03
+global-potential-without-positive-risk,10,103.0523,0.0008,-0.08
+global-potential-without-successor-critical-path,10,156.5579,0.0051,-0.51
+global-potential-without-resource-opportunity-cost,10,105.3847,0.0002,-0.02
+global-potential-without-paid-residual-reuse,10,-138.6394,-0.0006,0.06
