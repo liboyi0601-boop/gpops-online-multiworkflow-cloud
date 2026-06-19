@@ -4,7 +4,14 @@ GPOPS is a reproducible Java research artifact for deadline-constrained online m
 
 ## Algorithm
 
-**GPOPS / 42A v2** is a two-stage global-potential approximation built on the current hierarchical online scheduling API.  At every online scheduling step it uses only visible ready tasks, VM state, workflow deadlines, and billing-slot information.  It is not a full ready-task by VM joint enumeration policy; instead it combines task risk potential with a bounded VM candidate pool.
+**GPOPS / 42A v2** is a two-stage global-potential approximation built on the
+current hierarchical online scheduling API.  At every online scheduling step it
+uses only visible ready tasks, VM state, workflow deadlines, and billing-slot
+information.  It is not a full ready-task by VM joint enumeration policy:
+GPOPS first selects a task by task-side risk potential, then the main
+`global-potential-42a-pareto-v1` path scans the full current-step VM candidate
+set for that selected task.  The small bounded VM category pool is used only by
+strict / diagnostic non-Pareto variants.
 
 Main signals:
 
@@ -13,7 +20,8 @@ Main signals:
 - successor critical-path risk
 - resource opportunity cost
 - paid residual reuse reward
-- bounded VM category candidate pool
+- full current-step VM candidate scan for the selected task
+- bounded category pool only for strict diagnostic variants
 
 ## Reproducibility Status
 

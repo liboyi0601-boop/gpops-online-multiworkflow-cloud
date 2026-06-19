@@ -70,9 +70,12 @@ G(t,v) =
   - paidResidualReuseReward
 ```
 
-The selected action minimizes `G(t,v)` among the bounded candidate pool after
-the safety shield.  Ablation variants in `run_ablation.sh` set one component
-weight to zero while preserving the same runner and metric pipeline.
+For the main `global-potential-42a-pareto-v1` path, the selected action
+minimizes `G(t,v)` among the full current-step VM candidate set for the selected
+task after the safety shield.  This is not a full ready-task by VM joint
+enumeration and not a full rollout.  Strict / diagnostic non-Pareto variants use
+a compact bounded VM category pool.  Ablation variants set one component weight
+to zero while preserving the same runner and metric pipeline.
 
 ## Metrics
 
