@@ -108,9 +108,10 @@ Runs lambda values `0.05,0.10,0.20,0.40,0.80` at scales `200,500`.
 python3 scripts/summarize_paper_results.py
 ```
 
-Writes tables to `results/paper_tables/`, including main, NOSF-style,
-sensitivity, ablation, arrival sensitivity, runtime, and paired sign-test
-summaries.  Family stress is included only if a family-stress input directory is
+Writes tables to `results/paper_tables/`, including main, sensitivity,
+ablation, arrival sensitivity, runtime, and paired sign-test summaries.  The
+NOSF-style table is emitted only when an explicit NOSF-style input directory is
+provided.  Family stress is included only if a family-stress input directory is
 provided.
 The script also accepts explicit inputs:
 

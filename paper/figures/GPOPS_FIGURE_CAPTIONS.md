@@ -9,7 +9,7 @@ All figures are generated from `results/paper_tables/` without rerunning Java ex
 - Do not cite raw duplicate anchor directories such as `results/paper_sensitivity_full/alpha/alpha-0.20/` or `results/paper_sensitivity_full/gamma/gamma-4/` in the manuscript.
 - `global-potential-strict` is diagnostic-only and is excluded from the main component-ablation figure.
 - ROSA / IC-PCPD2 are diagnostic adapters, not official reproduced main baselines; they are intentionally excluded from the main paper figures.
-- `table_nosf_style.csv` is empty and should not be used in manuscript tables or appendices.
+- NOSF-style validation tables are not part of the current main figure package unless an explicit NOSF-style input is generated.
 - Reward-style columns such as `correctedProxyReward` are retained in source tables for audit continuity, but the main manuscript figures use cost, positive violation, count violation, success rate, runtime, and Pareto/safety style metrics.
 - Family-stress results, especially CyberShake, should be treated as optional limitation or reviewer-response evidence rather than a main-result claim.
 
