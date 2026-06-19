@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -49,6 +50,8 @@ public final class Algorithm44PaperScaleMixedMainRunner
 	private static Path WORKLOAD_DIR = OUTPUT_DIR.resolve("workloads");
 	private static boolean resumeExisting = false;
 	private static Path XML_DIR = Paths.get("data", "templates", "xml");
+	private static String templateLabel = "mixed";
+	private static String[] xmlFiles;
 	private static long[] seeds = new long[] {311L, 313L, 317L, 331L, 337L, 353L, 359L, 367L, 373L, 379L};
 	private static int[] scales = new int[] {30, 50, 100, 200, 500, 1000};
 	private static double arrivalLambda = 0.2;
@@ -71,6 +74,11 @@ public final class Algorithm44PaperScaleMixedMainRunner
 
 	private Algorithm44PaperScaleMixedMainRunner()
 	{
+	}
+
+	static
+	{
+		xmlFiles = MIXED_XML_FILES;
 	}
 
 	public static void main(String[] args) throws Exception
@@ -99,7 +107,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				Path workloadPath = ensureWorkload(scale, runSeed);
 				for(String methodKey: methods)
 				{
-					String key = runKey(scale, runSeed, methodKey);
+					String key = runKey(templateLabel, scale, runSeed, methodKey);
 					if(completedKeys.contains(key))
 					{
 						continue;
@@ -108,7 +116,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 							+ " seed=" + runSeed + " scale=" + scale + " method=" + methodKey);
 					if(isRuntimeBlocked(methodKey, scale))
 					{
-						blockers.add(new BlockerRow(scale, runSeed, workloadPath, methodKey,
+						blockers.add(new BlockerRow(templateLabel, scale, runSeed, workloadPath, methodKey,
 								"runtime-blocked", "ROSA source-compatible baseline exceeded interactive bound at scale 1000"));
 					}
 					else
@@ -142,8 +150,12 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		writeParetoLabelSummaryCsv(rows);
 		writeRuntimeSummaryCsv(rows);
 		writeAuditSummaryCsv(rows);
+		writeFamilySummaryCsv(rows);
+		writeFamilyScaleSummaryCsv(rows);
 		writeRuntimeBlockersCsv(blockers);
+		writeTemplateManifestCsv();
 		writeSummary(rows, blockers, complete);
+		writeAliasCopies();
 	}
 
 	private static void applyExperimentParameters()
@@ -156,7 +168,8 @@ public final class Algorithm44PaperScaleMixedMainRunner
 
 	private static Path ensureWorkload(int scale, long runSeed) throws Exception
 	{
-		Path workloadPath = WORKLOAD_DIR.resolve("rmws-scale-mixed-" + scale + "-seed" + runSeed + ".dat");
+		Path workloadPath = WORKLOAD_DIR.resolve("rmws-scale-" + sanitizeFileLabel(templateLabel)
+				+ "-" + scale + "-seed" + runSeed + ".dat");
 		if(Files.exists(workloadPath))
 		{
 			return workloadPath;
@@ -218,6 +231,18 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			{
 				XML_DIR = Paths.get(arg.substring("--workload-template=".length()));
 			}
+			else if(arg.startsWith("--template-filter="))
+			{
+				applyTemplateFilter(arg.substring("--template-filter=".length()).trim());
+			}
+			else if(arg.startsWith("--template-family="))
+			{
+				applyTemplateFilter(arg.substring("--template-family=".length()).trim());
+			}
+			else if(arg.startsWith("--xml-list="))
+			{
+				applyXmlList(arg.substring("--xml-list=".length()).trim());
+			}
 			else if(arg.startsWith("--methods="))
 			{
 				String[] parts = arg.substring("--methods=".length()).split(",");
@@ -255,6 +280,118 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 	}
 
+	private static void applyTemplateFilter(String filter)
+	{
+		String normalized = filter.toLowerCase(Locale.ROOT).replace('_', '-');
+		if(normalized.isEmpty() || "mixed".equals(normalized) || "all".equals(normalized))
+		{
+			templateLabel = "mixed";
+			xmlFiles = MIXED_XML_FILES;
+			return;
+		}
+		if("small-medium".equals(normalized) || "medium".equals(normalized) || "non-large".equals(normalized))
+		{
+			templateLabel = "small-medium";
+			xmlFiles = filterXmlFiles(false, null);
+			return;
+		}
+		if("large".equals(normalized) || "large-only".equals(normalized))
+		{
+			templateLabel = "large";
+			xmlFiles = filterXmlFiles(true, null);
+			return;
+		}
+		String family = canonicalFamilyLabel(normalized);
+		if(family != null)
+		{
+			templateLabel = family;
+			xmlFiles = filterXmlFiles(false, family);
+			return;
+		}
+		throw new IllegalArgumentException("Unknown template filter: " + filter);
+	}
+
+	private static void applyXmlList(String rawList)
+	{
+		if(rawList.isEmpty())
+		{
+			throw new IllegalArgumentException("--xml-list cannot be empty");
+		}
+		String[] parts = rawList.split(",");
+		List<String> selected = new ArrayList<String>();
+		for(String part: parts)
+		{
+			String value = part.trim();
+			if(value.isEmpty())
+			{
+				continue;
+			}
+			selected.add(value.endsWith(".xml") ? value : value + ".xml");
+		}
+		if(selected.isEmpty())
+		{
+			throw new IllegalArgumentException("--xml-list did not contain any XML files");
+		}
+		xmlFiles = selected.toArray(new String[selected.size()]);
+		templateLabel = "custom-" + sanitizeFileLabel(selected.get(0).replace(".xml", ""))
+				+ "-n" + selected.size();
+	}
+
+	private static String canonicalFamilyLabel(String normalized)
+	{
+		if("cybershake".equals(normalized) || "cyber-shake".equals(normalized))
+		{
+			return "cybershake";
+		}
+		if("montage".equals(normalized))
+		{
+			return "montage";
+		}
+		if("inspiral".equals(normalized) || "ligo".equals(normalized))
+		{
+			return "inspiral";
+		}
+		if("sipht".equals(normalized))
+		{
+			return "sipht";
+		}
+		if("epigenomics".equals(normalized) || "epigenome".equals(normalized))
+		{
+			return "epigenomics";
+		}
+		return null;
+	}
+
+	private static String[] filterXmlFiles(boolean largeOnly, String family)
+	{
+		List<String> selected = new ArrayList<String>();
+		for(String xmlFile: MIXED_XML_FILES)
+		{
+			String lower = xmlFile.toLowerCase(Locale.ROOT);
+			if(family != null && !lower.startsWith(family.toLowerCase(Locale.ROOT)))
+			{
+				continue;
+			}
+			boolean isLarge = lower.contains("_997.") || lower.contains("_1000.");
+			if(largeOnly != isLarge && family == null)
+			{
+				continue;
+			}
+			selected.add(xmlFile);
+		}
+		if(selected.isEmpty())
+		{
+			throw new IllegalStateException("No XML templates selected for filter=" + family
+					+ " largeOnly=" + largeOnly);
+		}
+		return selected.toArray(new String[selected.size()]);
+	}
+
+	private static String sanitizeFileLabel(String value)
+	{
+		return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
+	}
+
 	private static String canonicalMethod(String method)
 	{
 		String normalized = method.toLowerCase(Locale.ROOT).replace('_', '-');
@@ -280,6 +417,21 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				|| "global-potential-42a-pareto-v1".equals(normalized))
 		{
 			return "global-potential-42a-pareto-v1";
+		}
+		if("gpops-v2-no-reuse".equals(normalized) || "42b-no-reuse".equals(normalized)
+				|| "global-potential-42b-no-paid-residual-reuse".equals(normalized))
+		{
+			return "global-potential-42b-no-paid-residual-reuse";
+		}
+		if("gpops-v2-low-reuse".equals(normalized) || "42b-low-reuse".equals(normalized)
+				|| "global-potential-42b-low-paid-residual-reuse".equals(normalized))
+		{
+			return "global-potential-42b-low-paid-residual-reuse";
+		}
+		if("gpops-v2-conditional-reuse".equals(normalized) || "42b-conditional-reuse".equals(normalized)
+				|| "global-potential-42b-conditional-paid-residual-reuse".equals(normalized))
+		{
+			return "global-potential-42b-conditional-paid-residual-reuse";
 		}
 		if("gpops-strict".equals(normalized) || "global-potential-strict".equals(normalized))
 		{
@@ -337,7 +489,9 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			int scale = parseInt(values, header, "scale");
 			long seed = parseLong(values, header, "seed");
 			String methodKey = value(values, header, "methodKey");
-			ResultRow row = new ResultRow(scale, seed, Paths.get(value(values, header, "workloadPath")),
+			String family = value(values, header, "family");
+			ResultRow row = new ResultRow(family.isEmpty() ? "mixed" : family, scale, seed,
+					Paths.get(value(values, header, "workloadPath")),
 					methodKey, parseInt(values, header, "workflowCount"),
 					parseInt(values, header, "totalTaskCount"), parseInt(values, header, "finishedTaskCount"),
 					parseInt(values, header, "usedVmCount"), parseDouble(values, header, "totalRentalCost"),
@@ -351,9 +505,15 @@ public final class Algorithm44PaperScaleMixedMainRunner
 					parseLong(values, header, "runtimeMs"),
 					parseDouble(values, header, "correctedProxyReward"),
 					parseInt(values, header, "actionChangeCount"),
-					parseInt(values, header, "trueCostIncreaseAcceptedCount"));
+					parseInt(values, header, "trueCostIncreaseAcceptedCount"),
+					parseDouble(values, header, "avgCandidateCount"),
+					parseInt(values, header, "maxCandidateCount"),
+					parseDouble(values, header, "avgFullCandidateCount"),
+					parseInt(values, header, "maxFullCandidateCount"),
+					parseInt(values, header, "prunedCandidateCount"),
+					parseInt(values, header, "dominatedCandidatePrunedCount"));
 			rows.add(row);
-			completedKeys.add(runKey(scale, seed, methodKey));
+			completedKeys.add(runKey(family.isEmpty() ? "mixed" : family, scale, seed, methodKey));
 		}
 	}
 
@@ -381,10 +541,12 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			int scale = parseInt(values, header, "scale");
 			long seed = parseLong(values, header, "seed");
 			String methodKey = value(values, header, "methodKey");
-			blockers.add(new BlockerRow(scale, seed, Paths.get(value(values, header, "workloadPath")),
+			String family = value(values, header, "family");
+			blockers.add(new BlockerRow(family.isEmpty() ? "mixed" : family, scale, seed,
+					Paths.get(value(values, header, "workloadPath")),
 					methodKey, value(values, header, "validationStatus"),
 					value(values, header, "blockerReason")));
-			completedKeys.add(runKey(scale, seed, methodKey));
+			completedKeys.add(runKey(family.isEmpty() ? "mixed" : family, scale, seed, methodKey));
 		}
 	}
 
@@ -427,9 +589,9 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		return raw.isEmpty() ? 0.0 : Double.parseDouble(raw);
 	}
 
-	private static String runKey(int scale, long seed, String methodKey)
+	private static String runKey(String family, int scale, long seed, String methodKey)
 	{
-		return seed + "|" + scale + "|" + methodKey;
+		return family + "|" + seed + "|" + scale + "|" + methodKey;
 	}
 
 	private static ResultRow runMethod(int scale, long runSeed, Path workloadPath, String methodKey) throws Exception
@@ -478,22 +640,25 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		{
 			throw new IllegalArgumentException("Unknown method: " + methodKey);
 		}
-		return ResultRow.from(scale, runSeed, workloadPath, methodKey, workflows,
+		return ResultRow.from(templateLabel, scale, runSeed, workloadPath, methodKey, workflows,
 				System.currentTimeMillis() - start, globalPotentialAudit);
 	}
 
 	private static boolean isGlobalPotentialMethod(String methodKey)
 	{
 		return "global-potential-42a-pareto-v1".equals(methodKey)
+				|| methodKey.startsWith("global-potential-42b-")
 				|| "global-potential-strict".equals(methodKey)
 				|| methodKey.startsWith("global-potential-without-");
 	}
 
 	private static GlobalPotentialSchedulingPolicy.Mode globalPotentialMode(String methodKey)
 	{
-		return "global-potential-strict".equals(methodKey)
-				? GlobalPotentialSchedulingPolicy.Mode.STRICT
-				: GlobalPotentialSchedulingPolicy.Mode.PARETO_V1;
+		if("global-potential-strict".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.Mode.STRICT;
+		}
+		return GlobalPotentialSchedulingPolicy.Mode.PARETO_V1;
 	}
 
 	private static GlobalPotentialSchedulingPolicy.ComponentWeights globalPotentialWeights(String methodKey)
@@ -517,6 +682,18 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		if("global-potential-without-paid-residual-reuse".equals(methodKey))
 		{
 			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutPaidResidualReuse();
+		}
+		if("global-potential-42b-no-paid-residual-reuse".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutPaidResidualReuse();
+		}
+		if("global-potential-42b-low-paid-residual-reuse".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.lowPaidResidualReuse();
+		}
+		if("global-potential-42b-conditional-paid-residual-reuse".equals(methodKey))
+		{
+			return GlobalPotentialSchedulingPolicy.ComponentWeights.conditionalPaidResidualReuse();
 		}
 		return GlobalPotentialSchedulingPolicy.ComponentWeights.full();
 	}
@@ -572,7 +749,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 	private static List<TempWorkflow> readMixedTemplates() throws IOException, DocumentException
 	{
 		List<TempWorkflow> templates = new ArrayList<TempWorkflow>();
-		for(String xmlFile: MIXED_XML_FILES)
+		for(String xmlFile: xmlFiles)
 		{
 			Path path = XML_DIR.resolve(xmlFile);
 			if(!Files.exists(path))
@@ -881,12 +1058,12 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		{
 			if("nosf-original".equals(row.methodKey))
 			{
-				nosfByWorkload.put(workloadKey(row.scale, row.seed), row);
+				nosfByWorkload.put(workloadKey(row.family, row.scale, row.seed), row);
 			}
 		}
 		for(ResultRow row: rows)
 		{
-			ResultRow nosf = nosfByWorkload.get(workloadKey(row.scale, row.seed));
+			ResultRow nosf = nosfByWorkload.get(workloadKey(row.family, row.scale, row.seed));
 			if(nosf == null)
 			{
 				throw new IllegalStateException("Missing NOSF row for scale=" + row.scale + " seed=" + row.seed);
@@ -937,6 +1114,8 @@ public final class Algorithm44PaperScaleMixedMainRunner
 					"countViolationDeltaVsNosf", "successRateDeltaVsNosf",
 					"correctedProxyReward", "correctedProxyRewardDeltaVsNosf",
 					"actionChangeCount", "trueCostIncreaseAcceptedCount", "dominancePass",
+					"avgCandidateCount", "maxCandidateCount", "avgFullCandidateCount",
+					"maxFullCandidateCount", "prunedCandidateCount", "dominatedCandidatePrunedCount",
 					"costDeadlineParetoPass", "deadlineSafetyPass", "trueFailure",
 					"signedOnlyRegression", "invalidActionCount", "metricIssueCount",
 					"nanOrInfinity", "usedOutcomeForSelection", "exactRmwsReproduction",
@@ -945,7 +1124,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 					"performanceClaim"));
 			for(ResultRow row: rows)
 			{
-				writeCsvLine(writer, Arrays.asList("mixed", String.valueOf(row.scale), String.valueOf(row.seed),
+				writeCsvLine(writer, Arrays.asList(row.family, String.valueOf(row.scale), String.valueOf(row.seed),
 						row.workloadPath.toString(), row.methodKey, METRIC_SET, String.valueOf(row.workflowCount),
 						String.valueOf(row.totalTaskCount), String.valueOf(row.finishedTaskCount),
 						format(row.totalCost), format(row.resourceUtilization), format(row.timeViolationSignedRatio),
@@ -958,7 +1137,12 @@ public final class Algorithm44PaperScaleMixedMainRunner
 						format(row.countViolationDeltaVsNosf), format(row.successRateDeltaVsNosf),
 						format(row.correctedProxyReward), format(row.correctedProxyRewardDeltaVsNosf),
 						String.valueOf(row.actionChangeCount), String.valueOf(row.trueCostIncreaseAcceptedCount),
-						String.valueOf(row.dominancePass), String.valueOf(row.costDeadlineParetoPass),
+						String.valueOf(row.dominancePass),
+						format(row.avgCandidateCount), String.valueOf(row.maxCandidateCount),
+						format(row.avgFullCandidateCount), String.valueOf(row.maxFullCandidateCount),
+						String.valueOf(row.prunedCandidateCount),
+						String.valueOf(row.dominatedCandidatePrunedCount),
+						String.valueOf(row.costDeadlineParetoPass),
 						String.valueOf(row.deadlineSafetyPass), String.valueOf(row.trueFailure),
 						String.valueOf(row.signedOnlyRegression), "0", "0", "false", "false", "false",
 						String.valueOf("rmws-style-source-compatible".equals(row.methodKey)),
@@ -1010,6 +1194,53 @@ public final class Algorithm44PaperScaleMixedMainRunner
 						format(aggregate.meanSuccessRateDelta()), format(aggregate.passRate(aggregate.dominancePassRows)),
 						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
 						format(aggregate.passRate(aggregate.deadlineSafetyPassRows)),
+						format(aggregate.passRate(aggregate.trueFailureRows))));
+			}
+		}
+	}
+
+	private static void writeFamilySummaryCsv(List<ResultRow> rows) throws IOException
+	{
+		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_family_summary.csv"),
+				StandardCharsets.UTF_8))
+		{
+			writeCsvLine(writer, Arrays.asList("family", "methodKey", "rowCount", "meanCostDeltaVsNosf",
+					"meanPositiveTimeViolationDeltaVsNosf", "meanCountViolationDeltaVsNosf",
+					"meanSuccessRateDeltaVsNosf", "meanCorrectedProxyRewardDeltaVsNosf",
+					"meanRuntimeRatioVsNosf", "dominancePassRate", "costDeadlineParetoPassRate",
+					"deadlineSafetyPassRate", "trueFailureRate"));
+			for(Aggregate aggregate: aggregateByFamilyAndMethod(rows).values())
+			{
+				writeCsvLine(writer, Arrays.asList(aggregate.family, aggregate.methodKey,
+						String.valueOf(aggregate.rowCount), format(aggregate.meanCostDelta()),
+						format(aggregate.meanPositiveTimeViolationDelta()), format(aggregate.meanCountViolationDelta()),
+						format(aggregate.meanSuccessRateDelta()), format(aggregate.meanCorrectedProxyRewardDelta()),
+						format(aggregate.meanRuntimeRatio()), format(aggregate.passRate(aggregate.dominancePassRows)),
+						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
+						format(aggregate.passRate(aggregate.deadlineSafetyPassRows)),
+						format(aggregate.passRate(aggregate.trueFailureRows))));
+			}
+		}
+	}
+
+	private static void writeFamilyScaleSummaryCsv(List<ResultRow> rows) throws IOException
+	{
+		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_family_scale_summary.csv"),
+				StandardCharsets.UTF_8))
+		{
+			writeCsvLine(writer, Arrays.asList("family", "scale", "methodKey", "rowCount",
+					"meanCostDeltaVsNosf", "meanPositiveTimeViolationDeltaVsNosf",
+					"meanCountViolationDeltaVsNosf", "meanSuccessRateDeltaVsNosf",
+					"meanCorrectedProxyRewardDeltaVsNosf", "meanRuntimeRatioVsNosf",
+					"costDeadlineParetoPassRate", "trueFailureRate"));
+			for(Aggregate aggregate: aggregateByFamilyScaleAndMethod(rows).values())
+			{
+				writeCsvLine(writer, Arrays.asList(aggregate.family, String.valueOf(aggregate.scale),
+						aggregate.methodKey, String.valueOf(aggregate.rowCount), format(aggregate.meanCostDelta()),
+						format(aggregate.meanPositiveTimeViolationDelta()), format(aggregate.meanCountViolationDelta()),
+						format(aggregate.meanSuccessRateDelta()), format(aggregate.meanCorrectedProxyRewardDelta()),
+						format(aggregate.meanRuntimeRatio()),
+						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
 						format(aggregate.passRate(aggregate.trueFailureRows))));
 			}
 		}
@@ -1087,12 +1318,21 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			writeCsvLine(writer, Arrays.asList("methodKey", "rowCount", "invalidActionCountTotal",
 					"metricIssueCountTotal", "nanOrInfinityCount", "usedOutcomeForSelectionRows",
 					"actionChangeCountTotal", "trueCostIncreaseAcceptedCountTotal",
+					"avgCandidateCount", "maxCandidateCount", "avgFullCandidateCount",
+					"maxFullCandidateCount", "prunedCandidateCountTotal",
+					"dominatedCandidatePrunedCountTotal",
 					"exactRmwsReproduction", "sourceCompatibleRmwsStyle", "performanceClaim"));
 			for(Aggregate aggregate: aggregateByMethod(rows).values())
 			{
 				writeCsvLine(writer, Arrays.asList(aggregate.methodKey, String.valueOf(aggregate.rowCount), "0", "0",
 						"0", "0", String.valueOf(aggregate.actionChangeCountTotal),
-						String.valueOf(aggregate.trueCostIncreaseAcceptedCountTotal), "false",
+						String.valueOf(aggregate.trueCostIncreaseAcceptedCountTotal),
+						format(aggregate.meanAvgCandidateCount()),
+						String.valueOf(aggregate.maxCandidateCount),
+						format(aggregate.meanAvgFullCandidateCount()),
+						String.valueOf(aggregate.maxFullCandidateCount),
+						String.valueOf(aggregate.prunedCandidateCountTotal),
+						String.valueOf(aggregate.dominatedCandidatePrunedCountTotal), "false",
 						String.valueOf("rmws-style-source-compatible".equals(aggregate.methodKey)), "false"));
 			}
 		}
@@ -1107,10 +1347,49 @@ public final class Algorithm44PaperScaleMixedMainRunner
 					"validationStatus", "blockerReason", "performanceClaim"));
 			for(BlockerRow blocker: blockers)
 			{
-				writeCsvLine(writer, Arrays.asList("mixed", String.valueOf(blocker.scale),
+				writeCsvLine(writer, Arrays.asList(blocker.family, String.valueOf(blocker.scale),
 						String.valueOf(blocker.seed), blocker.workloadPath.toString(), blocker.methodKey,
 						blocker.validationStatus, blocker.blockerReason, "false"));
 			}
+		}
+	}
+
+	private static void writeTemplateManifestCsv() throws IOException
+	{
+		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_template_manifest.csv"),
+				StandardCharsets.UTF_8))
+		{
+			writeCsvLine(writer, Arrays.asList("templateFilter", "templateFile", "xmlPath"));
+			for(String xmlFile: xmlFiles)
+			{
+				writeCsvLine(writer, Arrays.asList(templateLabel, xmlFile, XML_DIR.resolve(xmlFile).toString()));
+			}
+		}
+	}
+
+	private static void writeAliasCopies() throws IOException
+	{
+		copyIfExists("algorithm44_long.csv", "long.csv");
+		copyIfExists("algorithm44_method_summary.csv", "method_summary.csv");
+		copyIfExists("algorithm44_scale_summary.csv", "scale_summary.csv");
+		copyIfExists("algorithm44_seed_summary.csv", "seed_summary.csv");
+		copyIfExists("algorithm44_pareto_label_summary.csv", "pareto_label_summary.csv");
+		copyIfExists("algorithm44_runtime_summary.csv", "runtime_summary.csv");
+		copyIfExists("algorithm44_audit_summary.csv", "audit_summary.csv");
+		copyIfExists("algorithm44_family_summary.csv", "family_summary.csv");
+		copyIfExists("algorithm44_family_scale_summary.csv", "family_scale_summary.csv");
+		copyIfExists("algorithm44_runtime_blockers.csv", "runtime_blockers.csv");
+		copyIfExists("algorithm44_template_manifest.csv", "template_manifest.csv");
+		copyIfExists("algorithm44_summary.json", "summary.json");
+		copyIfExists("algorithm44_summary.md", "summary.md");
+	}
+
+	private static void copyIfExists(String sourceName, String targetName) throws IOException
+	{
+		Path source = OUTPUT_DIR.resolve(sourceName);
+		if(Files.exists(source))
+		{
+			Files.copy(source, OUTPUT_DIR.resolve(targetName), StandardCopyOption.REPLACE_EXISTING);
 		}
 	}
 
@@ -1120,7 +1399,9 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		Map<String, Aggregate> methodAggregates = aggregateByMethod(rows);
 		summary.put("status", complete && blockers.isEmpty() ? "paper-scale-mixed-complete"
 				: (complete ? "paper-scale-mixed-complete-with-runtime-blockers" : "paper-scale-mixed-partial"));
-		summary.put("family", "mixed");
+		summary.put("family", templateLabel);
+		summary.put("templateFilter", templateLabel);
+		summary.put("templateFiles", Arrays.asList(xmlFiles));
 		summary.put("mixedFamilies", Arrays.asList("cybershake", "montage", "inspiral", "sipht", "epigenomics"));
 		summary.put("scales", scaleList());
 		summary.put("seeds", seedList());
@@ -1232,6 +1513,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		{
 			Map<String, Object> map = new LinkedHashMap<String, Object>();
 			map.put("scale", Integer.valueOf(blocker.scale));
+			map.put("family", blocker.family);
 			map.put("seed", Long.valueOf(blocker.seed));
 			map.put("methodKey", blocker.methodKey);
 			map.put("validationStatus", blocker.validationStatus);
@@ -1246,7 +1528,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
 		for(ResultRow row: rows)
 		{
-			addAggregate(aggregates, row.methodKey, -1, -1L, row);
+			addAggregate(aggregates, row.methodKey, "", -1, -1L, row);
 		}
 		return aggregates;
 	}
@@ -1256,7 +1538,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
 		for(ResultRow row: rows)
 		{
-			addAggregate(aggregates, row.scale + "|" + row.methodKey, row.scale, -1L, row);
+			addAggregate(aggregates, row.scale + "|" + row.methodKey, "", row.scale, -1L, row);
 		}
 		return aggregates;
 	}
@@ -1266,26 +1548,47 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
 		for(ResultRow row: rows)
 		{
-			addAggregate(aggregates, row.seed + "|" + row.methodKey, -1, row.seed, row);
+			addAggregate(aggregates, row.seed + "|" + row.methodKey, "", -1, row.seed, row);
 		}
 		return aggregates;
 	}
 
-	private static void addAggregate(Map<String, Aggregate> aggregates, String key, int scale, long seed,
+	private static Map<String, Aggregate> aggregateByFamilyAndMethod(List<ResultRow> rows)
+	{
+		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
+		for(ResultRow row: rows)
+		{
+			addAggregate(aggregates, row.family + "|" + row.methodKey, row.family, -1, -1L, row);
+		}
+		return aggregates;
+	}
+
+	private static Map<String, Aggregate> aggregateByFamilyScaleAndMethod(List<ResultRow> rows)
+	{
+		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
+		for(ResultRow row: rows)
+		{
+			addAggregate(aggregates, row.family + "|" + row.scale + "|" + row.methodKey,
+					row.family, row.scale, -1L, row);
+		}
+		return aggregates;
+	}
+
+	private static void addAggregate(Map<String, Aggregate> aggregates, String key, String family, int scale, long seed,
 			ResultRow row)
 	{
 		Aggregate aggregate = aggregates.get(key);
 		if(aggregate == null)
 		{
-			aggregate = new Aggregate(row.methodKey, scale, seed);
+			aggregate = new Aggregate(row.methodKey, family, scale, seed);
 			aggregates.put(key, aggregate);
 		}
 		aggregate.add(row);
 	}
 
-	private static String workloadKey(int scale, long seed)
+	private static String workloadKey(String family, int scale, long seed)
 	{
-		return scale + "|" + seed;
+		return family + "|" + scale + "|" + seed;
 	}
 
 	private static List<Long> seedList()
@@ -1342,6 +1645,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 	private static final class ResultRow
 	{
 		private final int scale;
+		private final String family;
 		private final long seed;
 		private final Path workloadPath;
 		private final String methodKey;
@@ -1362,6 +1666,12 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		private final double correctedProxyReward;
 		private final int actionChangeCount;
 		private final int trueCostIncreaseAcceptedCount;
+		private final double avgCandidateCount;
+		private final int maxCandidateCount;
+		private final double avgFullCandidateCount;
+		private final int maxFullCandidateCount;
+		private final int prunedCandidateCount;
+		private final int dominatedCandidatePrunedCount;
 		private double costDeltaVsNosf;
 		private double resourceUtilizationDeltaVsNosf;
 		private double timeViolationDeltaVsNosf;
@@ -1377,13 +1687,16 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		private boolean trueFailure;
 		private boolean signedOnlyRegression;
 
-		private ResultRow(int scale, long seed, Path workloadPath, String methodKey, int workflowCount,
+		private ResultRow(String family, int scale, long seed, Path workloadPath, String methodKey, int workflowCount,
 				int totalTaskCount, int finishedTaskCount, int usedVmCount, double totalCost,
 				double resourceUtilization, double timeViolationSignedRatio, double deadlineDeviationSignedRatio,
 				double positiveTimeViolationRatio, double countViolationRatio, double successRatePercent,
 				long schedulingTimeTotalMs, long runtimeMs, double correctedProxyReward, int actionChangeCount,
-				int trueCostIncreaseAcceptedCount)
+				int trueCostIncreaseAcceptedCount, double avgCandidateCount, int maxCandidateCount,
+				double avgFullCandidateCount, int maxFullCandidateCount, int prunedCandidateCount,
+				int dominatedCandidatePrunedCount)
 		{
+			this.family = family;
 			this.scale = scale;
 			this.seed = seed;
 			this.workloadPath = workloadPath;
@@ -1405,9 +1718,15 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			this.correctedProxyReward = correctedProxyReward;
 			this.actionChangeCount = actionChangeCount;
 			this.trueCostIncreaseAcceptedCount = trueCostIncreaseAcceptedCount;
+			this.avgCandidateCount = avgCandidateCount;
+			this.maxCandidateCount = maxCandidateCount;
+			this.avgFullCandidateCount = avgFullCandidateCount;
+			this.maxFullCandidateCount = maxFullCandidateCount;
+			this.prunedCandidateCount = prunedCandidateCount;
+			this.dominatedCandidatePrunedCount = dominatedCandidatePrunedCount;
 		}
 
-		private static ResultRow from(int scale, long seed, Path workloadPath, String methodKey,
+		private static ResultRow from(String family, int scale, long seed, Path workloadPath, String methodKey,
 				List<Workflow> workflows, long runtimeMs, GlobalPotentialSchedulingPolicy.Audit audit)
 		{
 			ExperimentMetrics metrics = ExperimentMetrics.fromWorkflows(workflows);
@@ -1418,28 +1737,38 @@ public final class Algorithm44PaperScaleMixedMainRunner
 					- 5000.0 * metrics.getViolationCount();
 			int actionChangeCount = audit == null ? 0 : audit.getActionChangeCount();
 			int trueCostIncreaseAcceptedCount = audit == null ? 0 : audit.getTrueCostIncreaseAcceptedCount();
-			return new ResultRow(scale, seed, workloadPath, methodKey, metrics.getWorkflowCount(),
+			double avgCandidateCount = audit == null ? 0.0 : audit.getMeanResourceCandidateCount();
+			int maxCandidateCount = audit == null ? 0 : audit.getMaxResourceCandidateCount();
+			double avgFullCandidateCount = audit == null ? 0.0 : audit.getMeanFullResourceCandidateCount();
+			int maxFullCandidateCount = audit == null ? 0 : audit.getMaxFullResourceCandidateCount();
+			int prunedCandidateCount = audit == null ? 0 : audit.getPrunedCandidateCount();
+			int dominatedCandidatePrunedCount = audit == null ? 0 : audit.getDominatedCandidatePrunedCount();
+			return new ResultRow(family, scale, seed, workloadPath, methodKey, metrics.getWorkflowCount(),
 					metrics.getTotalTaskCount(), metrics.getFinishedTaskCount(), metrics.getUsedVmCount(),
 					metrics.getTotalCost(), metrics.getResourceUtilization(), metrics.getViolationTime(),
 					metrics.getWorkflowDeviation(), deadline.getPositiveViolationTimeRatio(),
 					metrics.getViolationCount(), (1.0 - metrics.getViolationCount()) * 100.0,
 					metrics.getScheduleTimeMs(), runtimeMs, correctedProxyReward, actionChangeCount,
-					trueCostIncreaseAcceptedCount);
+					trueCostIncreaseAcceptedCount, avgCandidateCount, maxCandidateCount,
+					avgFullCandidateCount, maxFullCandidateCount, prunedCandidateCount,
+					dominatedCandidatePrunedCount);
 		}
 	}
 
 	private static final class BlockerRow
 	{
 		private final int scale;
+		private final String family;
 		private final long seed;
 		private final Path workloadPath;
 		private final String methodKey;
 		private final String validationStatus;
 		private final String blockerReason;
 
-		private BlockerRow(int scale, long seed, Path workloadPath, String methodKey,
+		private BlockerRow(String family, int scale, long seed, Path workloadPath, String methodKey,
 				String validationStatus, String blockerReason)
 		{
+			this.family = family;
 			this.scale = scale;
 			this.seed = seed;
 			this.workloadPath = workloadPath;
@@ -1452,6 +1781,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 	private static final class Aggregate
 	{
 		private final String methodKey;
+		private final String family;
 		private final int scale;
 		private final long seed;
 		private int rowCount;
@@ -1481,10 +1811,17 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		private int signedOnlyRegressionRows;
 		private int actionChangeCountTotal;
 		private int trueCostIncreaseAcceptedCountTotal;
+		private double avgCandidateCount;
+		private int maxCandidateCount;
+		private double avgFullCandidateCount;
+		private int maxFullCandidateCount;
+		private int prunedCandidateCountTotal;
+		private int dominatedCandidatePrunedCountTotal;
 
-		private Aggregate(String methodKey, int scale, long seed)
+		private Aggregate(String methodKey, String family, int scale, long seed)
 		{
 			this.methodKey = methodKey;
+			this.family = family;
 			this.scale = scale;
 			this.seed = seed;
 		}
@@ -1533,6 +1870,12 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			}
 			actionChangeCountTotal += row.actionChangeCount;
 			trueCostIncreaseAcceptedCountTotal += row.trueCostIncreaseAcceptedCount;
+			avgCandidateCount += row.avgCandidateCount;
+			maxCandidateCount = Math.max(maxCandidateCount, row.maxCandidateCount);
+			avgFullCandidateCount += row.avgFullCandidateCount;
+			maxFullCandidateCount = Math.max(maxFullCandidateCount, row.maxFullCandidateCount);
+			prunedCandidateCountTotal += row.prunedCandidateCount;
+			dominatedCandidatePrunedCountTotal += row.dominatedCandidatePrunedCount;
 		}
 
 		private List<String> toCsv()
@@ -1551,6 +1894,16 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		private double denominator()
 		{
 			return Math.max(1.0, rowCount);
+		}
+
+		private double meanAvgCandidateCount()
+		{
+			return avgCandidateCount / denominator();
+		}
+
+		private double meanAvgFullCandidateCount()
+		{
+			return avgFullCandidateCount / denominator();
 		}
 
 		private double meanTotalCost() { return totalCost / denominator(); }

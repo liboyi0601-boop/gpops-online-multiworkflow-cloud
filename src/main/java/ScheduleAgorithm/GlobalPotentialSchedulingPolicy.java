@@ -14,7 +14,7 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 	private static final double TASK_SWITCH_MARGIN = 0.10;
 	private static final double RESOURCE_POTENTIAL_MARGIN = 0.015;
 	private static final double MIN_COMMITTED_SAVING_RATIO = 0.15;
-	private static final int MAX_POOL_SIZE = 8;
+	private static final int MAX_STRICT_POOL_SIZE = 8;
 	private static final double EPSILON = 1e-9;
 
 	public enum Mode
@@ -107,9 +107,18 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		String bestSource = "nosf-reference";
 		double bestSavingRatio = 0.0;
 
-		List<CandidateEntry> pool = mode == Mode.PARETO_V1
-				? buildFullCandidatePool(vmSet)
-				: buildCandidatePool(selectedTask, vmSet, reference.getSelectedCandidate());
+		List<CandidateEntry> pool;
+		if(mode == Mode.PARETO_V1)
+		{
+			pool = buildFullCandidatePool(vmSet);
+		}
+		else
+		{
+			pool = buildCandidatePool(selectedTask, vmSet, reference.getSelectedCandidate());
+		}
+		audit.resourceFullCandidateCountSum += vmSet.size();
+		audit.maxFullResourceCandidateCount = Math.max(audit.maxFullResourceCandidateCount, vmSet.size());
+		audit.prunedCandidateCount += Math.max(0, vmSet.size() - pool.size());
 		audit.resourceCandidateCountSum += pool.size();
 		audit.maxResourceCandidateCount = Math.max(audit.maxResourceCandidateCount, pool.size());
 
@@ -193,7 +202,7 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		{
 			addUnique(pool, bestNewVm(vmSet, false), "fastest-risk-new-vm");
 		}
-		while(pool.size() > MAX_POOL_SIZE)
+		while(pool.size() > MAX_STRICT_POOL_SIZE)
 		{
 			pool.remove(pool.size() - 1);
 		}
@@ -247,6 +256,16 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		else if("best-idle-gap".equals(criterion))
 		{
 			result = Double.compare(right.getIdleGapFitScore(), left.getIdleGapFitScore());
+			if(result != 0) return result;
+		}
+		else if("opportunity-safe".equals(criterion))
+		{
+			result = Double.compare(leftPotential.opportunityCost, rightPotential.opportunityCost);
+			if(result != 0) return result;
+			result = Double.compare(leftPotential.positiveTailRisk + leftPotential.workflowPositiveRisk,
+					rightPotential.positiveTailRisk + rightPotential.workflowPositiveRisk);
+			if(result != 0) return result;
+			result = Double.compare(leftPotential.countRisk, rightPotential.countRisk);
 			if(result != 0) return result;
 		}
 		else if("paid-residual".equals(criterion) || "zero-increment".equals(criterion))
@@ -513,6 +532,11 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 				CommittedIncrementalCostEstimator.estimate(task, candidate);
 		CommittedIncrementalCostEstimator.Estimate referenceCommitted =
 				CommittedIncrementalCostEstimator.estimate(task, reference);
+		double referenceWorkflowPositiveRisk = Math.max(0.0,
+				(reference.getEstimatedFinishTimeIfAssigned() + successorCriticalPath
+					- wTask.getWorkFlowDeadline()) / workflowWindow);
+		double referenceCriticalPathRisk = Math.max(0.0, reference.getEstimatedFinishTimeIfAssigned()
+				+ successorCriticalPath - task.getSubDeadline()) / subWindow;
 		double costNorm = committed.getIncrementalCost()
 				/ Math.max(1.0, Math.max(referenceCommitted.getIncrementalCost(), committed.getIncrementalCost()));
 		double referenceRisk = Math.max(0.0, (reference.getEstimatedFinishTimeIfAssigned() + successorCriticalPath
@@ -520,7 +544,11 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		double deadlineShadow = 0.85 + 2.4 * Math.max(workflowPositiveRisk, referenceRisk)
 				+ 0.35 * Math.min(2.0, lastTaskCandidates.size() / 6.0);
 		double opportunityCost = resourceOpportunityCost(task, candidate, committed);
-		double reuseReward = reuseReward(candidate, committed);
+		double reuseReward = weights.conditionalPaidResidualReuse
+				? conditionalReuseReward(candidate, committed, referenceCommitted, opportunityCost,
+					workflowPositiveRisk, criticalPathRisk, referenceWorkflowPositiveRisk,
+					referenceCriticalPathRisk)
+				: reuseReward(candidate, committed);
 		boolean bootInfeasible = candidate.getCandidateKind() == VmCandidateKind.LEASE_NEW_VM_TYPE
 				&& StaticfinalTags.currentTime + StaticfinalTags.createVmTime
 					+ wTask.getExecutionTimeWithConfidency() > task.getSubDeadline();
@@ -530,7 +558,7 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 				+ weights.positiveDeadlineRiskWeight * 0.8 * positiveTailRisk
 				+ weights.successorCriticalPathWeight * 0.6 * criticalPathRisk
 				+ weights.resourceOpportunityCostWeight * 0.35 * opportunityCost
-				- weights.paidResidualReuseRewardWeight * 0.50 * reuseReward;
+				- weights.paidResidualReuseRewardWeight * weights.paidResidualReuseRewardScale * reuseReward;
 		double slackAfter = task.getSubDeadline() - candidate.getEstimatedFinishTimeIfAssigned();
 		return new CandidatePotential(candidate.getEstimatedFinishTimeIfAssigned(), positiveTailRisk,
 				workflowPositiveRisk, countRisk, criticalPathRisk, opportunityCost, reuseReward, deadlineShadow,
@@ -573,6 +601,29 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		double idleGapReward = Math.max(0.0, Math.min(1.0, candidate.getIdleGapFitScore()));
 		double existingVmReward = candidate.getCandidateKind() == VmCandidateKind.EXISTING_VM ? 0.15 : 0.0;
 		return residualReward + idleGapReward + existingVmReward;
+	}
+
+	private double conditionalReuseReward(VmCandidateView candidate,
+			CommittedIncrementalCostEstimator.Estimate committed,
+			CommittedIncrementalCostEstimator.Estimate referenceCommitted,
+			double opportunityCost, double workflowPositiveRisk, double criticalPathRisk,
+			double referenceWorkflowPositiveRisk, double referenceCriticalPathRisk)
+	{
+		double baseReward = reuseReward(candidate, committed);
+		if(baseReward <= 0.0)
+		{
+			return 0.0;
+		}
+		boolean riskNoWorse = workflowPositiveRisk <= referenceWorkflowPositiveRisk + EPSILON
+				&& criticalPathRisk <= referenceCriticalPathRisk + EPSILON;
+		boolean opportunityLow = opportunityCost <= 0.25 + EPSILON;
+		boolean committedCostReduced = committed.getIncrementalCost()
+				< referenceCommitted.getIncrementalCost() - EPSILON;
+		if(riskNoWorse && opportunityLow && committedCostReduced)
+		{
+			return baseReward;
+		}
+		return 0.0;
 	}
 
 	private double successorCriticalPath(WTask task)
@@ -684,12 +735,26 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		private final double successorCriticalPathWeight;
 		private final double resourceOpportunityCostWeight;
 		private final double paidResidualReuseRewardWeight;
+		private final double paidResidualReuseRewardScale;
+		private final boolean conditionalPaidResidualReuse;
 
 		private ComponentWeights(String variantKey, double committedCostWeight,
 				double signedDeadlineRiskWeight, double positiveDeadlineRiskWeight,
 				double successorCriticalPathWeight,
 				double resourceOpportunityCostWeight,
 				double paidResidualReuseRewardWeight)
+		{
+			this(variantKey, committedCostWeight, signedDeadlineRiskWeight,
+					positiveDeadlineRiskWeight, successorCriticalPathWeight,
+					resourceOpportunityCostWeight, paidResidualReuseRewardWeight, 0.50, false);
+		}
+
+		private ComponentWeights(String variantKey, double committedCostWeight,
+				double signedDeadlineRiskWeight, double positiveDeadlineRiskWeight,
+				double successorCriticalPathWeight,
+				double resourceOpportunityCostWeight,
+				double paidResidualReuseRewardWeight,
+				double paidResidualReuseRewardScale, boolean conditionalPaidResidualReuse)
 		{
 			this.variantKey = variantKey;
 			this.committedCostWeight = committedCostWeight;
@@ -698,6 +763,8 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 			this.successorCriticalPathWeight = successorCriticalPathWeight;
 			this.resourceOpportunityCostWeight = resourceOpportunityCostWeight;
 			this.paidResidualReuseRewardWeight = paidResidualReuseRewardWeight;
+			this.paidResidualReuseRewardScale = paidResidualReuseRewardScale;
+			this.conditionalPaidResidualReuse = conditionalPaidResidualReuse;
 		}
 
 		public static ComponentWeights full()
@@ -728,6 +795,18 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		public static ComponentWeights withoutPaidResidualReuse()
 		{
 			return new ComponentWeights("without-paid-residual-reuse", 1.0, 1.0, 1.0, 1.0, 1.0, 0.0);
+		}
+
+		public static ComponentWeights lowPaidResidualReuse()
+		{
+			return new ComponentWeights("low-paid-residual-reuse", 1.0, 1.0, 1.0, 1.0, 1.0,
+					1.0, 0.10, false);
+		}
+
+		public static ComponentWeights conditionalPaidResidualReuse()
+		{
+			return new ComponentWeights("conditional-paid-residual-reuse", 1.0, 1.0, 1.0, 1.0, 1.0,
+					1.0, 0.50, true);
 		}
 
 		public String getVariantKey()
@@ -780,6 +859,10 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 		private int resourceSwitchAcceptedCount;
 		private int resourceCandidateCountSum;
 		private int maxResourceCandidateCount;
+		private int resourceFullCandidateCountSum;
+		private int maxFullResourceCandidateCount;
+		private int prunedCandidateCount;
+		private int dominatedCandidatePrunedCount;
 		private int rejectTaskCountRiskCount;
 		private int rejectTaskPositiveRiskCount;
 		private int rejectTaskWeakPriorityCount;
@@ -815,6 +898,10 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 			copy.resourceSwitchAcceptedCount = resourceSwitchAcceptedCount;
 			copy.resourceCandidateCountSum = resourceCandidateCountSum;
 			copy.maxResourceCandidateCount = maxResourceCandidateCount;
+			copy.resourceFullCandidateCountSum = resourceFullCandidateCountSum;
+			copy.maxFullResourceCandidateCount = maxFullResourceCandidateCount;
+			copy.prunedCandidateCount = prunedCandidateCount;
+			copy.dominatedCandidatePrunedCount = dominatedCandidatePrunedCount;
 			copy.rejectTaskCountRiskCount = rejectTaskCountRiskCount;
 			copy.rejectTaskPositiveRiskCount = rejectTaskPositiveRiskCount;
 			copy.rejectTaskWeakPriorityCount = rejectTaskWeakPriorityCount;
@@ -853,6 +940,13 @@ public final class GlobalPotentialSchedulingPolicy implements HierarchicalSchedu
 			return decisionCount == 0 ? 0.0 : resourceCandidateCountSum / (double)decisionCount;
 		}
 		public int getMaxResourceCandidateCount() { return maxResourceCandidateCount; }
+		public double getMeanFullResourceCandidateCount()
+		{
+			return decisionCount == 0 ? 0.0 : resourceFullCandidateCountSum / (double)decisionCount;
+		}
+		public int getMaxFullResourceCandidateCount() { return maxFullResourceCandidateCount; }
+		public int getPrunedCandidateCount() { return prunedCandidateCount; }
+		public int getDominatedCandidatePrunedCount() { return dominatedCandidatePrunedCount; }
 		public int getRejectTaskCountRiskCount() { return rejectTaskCountRiskCount; }
 		public int getRejectTaskPositiveRiskCount() { return rejectTaskPositiveRiskCount; }
 		public int getRejectTaskWeakPriorityCount() { return rejectTaskWeakPriorityCount; }

@@ -1,12 +1,18 @@
-# Results
+# Results Directory
 
-Generated experiment outputs should be written here or under `outputs/`.
+This repository commits only lightweight paper artifacts:
 
-The main paper-scale script writes to:
+- `paper_tables/`: summarized tables used by the manuscript.
+- `manifests/`: result manifests and checksums for committed lightweight artifacts.
 
-```text
-results/main_mixed_scale/
-```
+Large generated outputs are intentionally excluded from the main branch:
 
-Large generated result directories are ignored by git.  Commit only small summary
-artifacts when they are intentionally part of a release.
+- raw `algorithm44_long.csv` files,
+- transient workload `.dat` files,
+- runtime logs,
+- build outputs,
+- intermediate experiment directories.
+
+The excluded files can be regenerated with the scripts under `scripts/`.  Full
+raw result bundles should be distributed through a GitHub Release, Zenodo, OSF,
+or another archival artifact store rather than the main Git history.

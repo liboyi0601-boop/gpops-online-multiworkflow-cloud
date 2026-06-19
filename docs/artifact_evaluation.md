@@ -1,7 +1,8 @@
 # Artifact Evaluation Checklist
 
-Status: clean reproducibility pre-release.  The default scripts regenerate the
-main clean GPOPS comparison and bounded ablation/sensitivity outputs, but the
+Status: paper-scale experiment artifact candidate.  The scripts regenerate the
+main clean GPOPS comparison, NOSF-style validation, ablation, sensitivity,
+arrival sensitivity, optional family stress, and paper-table outputs.  The
 repository should not be advertised as a complete official-baseline artifact
 until public release and dataset-source notes are finalized.
 
@@ -16,11 +17,19 @@ until public release and dataset-source notes are finalized.
 ```bash
 scripts/build.sh
 scripts/run_smoke.sh
-scripts/run_main_mixed_scale.sh
+scripts/run_paper_main_rmws_scale_mixed.sh
+scripts/run_nosf_style_validation.sh
+scripts/run_ablation_paper.sh
+scripts/run_sensitivity_full.sh
+scripts/run_arrival_sensitivity.sh
+python3 scripts/summarize_paper_results.py
 scripts/run_ablation.sh
 scripts/run_sensitivity.sh
 python3 scripts/summarize_results.py results/main_mixed_scale
 ```
+
+`scripts/run_family_stress.sh` is intentionally optional appendix /
+reviewer-response evidence, not part of the default paper-table run.
 
 ## Expected Outputs
 

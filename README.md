@@ -19,7 +19,7 @@ Main signals:
 
 The repository is designed to run from the repository root without absolute local paths.  Random mixed workloads are generated deterministically from seeds.  Full paper-scale results are intentionally written under `results/` or `outputs/`, which are ignored by git.
 
-Current artifact status: **GPOPS clean reproducibility pre-release**.  The code can rebuild and regenerate the main clean experiment outputs, but it should not yet be described as a complete paper-grade open-source reproduction artifact until release visibility, dataset licensing, and extended ablation/sensitivity evidence are finalized.
+Current artifact status: **GPOPS paper-scale experiment artifact candidate**.  The code can rebuild the clean main experiment and now includes paper-scale entrypoints for RMWS-scale mixed validation, NOSF-style medium/large validation, ablation, sensitivity, arrival sensitivity, optional family stress, and paper-table aggregation.  It should still not be described as a complete official-baseline open-source reproduction artifact until release visibility and dataset licensing are finalized.
 
 RMWS-style, ROSA-style, and IC-PCPD2-style are **source-compatible / paper-formula-inspired adapters**, not official code from the original authors.  The default main script reports NOSF, RMWS-style, and GPOPS.  ROSA-style and IC-PCPD2-style remain available only as diagnostic adapters.
 
@@ -85,7 +85,7 @@ Auxiliary signed metrics:
 Run:
 
 ```bash
-scripts/run_main_mixed_scale.sh
+scripts/run_paper_main_rmws_scale_mixed.sh
 ```
 
 Expected CSV outputs in `results/main_mixed_scale/`:
@@ -99,14 +99,29 @@ Expected CSV outputs in `results/main_mixed_scale/`:
 
 The runner also writes `algorithm44_summary.json`, `recommendation.json`, and `algorithm44_summary.md`.
 
-Bounded ablation and sensitivity entrypoints are provided:
+Paper-scale experiment entrypoints are provided:
 
 ```bash
-scripts/run_ablation.sh
-scripts/run_sensitivity.sh
+scripts/run_paper_main_rmws_scale_mixed.sh
+scripts/run_nosf_style_validation.sh
+scripts/run_ablation_paper.sh
+scripts/run_strict_diagnostic.sh
+scripts/run_sensitivity_full.sh gamma
+scripts/run_sensitivity_full.sh alpha
+scripts/run_sensitivity_full.sh beta
+scripts/run_arrival_sensitivity.sh
+python3 scripts/summarize_paper_results.py --main results/paper_main_rmws_scale_mixed --output results/paper_tables
 ```
 
-They intentionally use smaller default grids than the main paper-scale run.
+The legacy `run_ablation.sh` and `run_sensitivity.sh` remain bounded quick checks.
+For paper-scale ablation, `global-potential-strict` is diagnostic-only and is
+run through `scripts/run_strict_diagnostic.sh`; it is excluded from the full
+component ablation mean.
+
+`scripts/run_family_stress.sh` is available as an optional appendix or
+reviewer-response experiment.  It is not part of the default paper-table
+pipeline because the target setting is online mixed multi-workflow scheduling
+with heterogeneous workflow families arriving dynamically.
 
 ## Known Limitations
 
