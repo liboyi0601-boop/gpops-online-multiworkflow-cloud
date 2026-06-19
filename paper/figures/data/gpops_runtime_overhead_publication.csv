@@ -1,0 +1,4 @@
+methodKey,rowCount,mean_runtimeMs,mean_runtimeRatioVsNosf,mean_schedulingTimePerTaskMs
+nosf-original,60,13855.6000000000,1.0000000000,0.0783263498
+rmws-style-source-compatible,60,26190.6000000000,1.6096626941,0.1392898451
+global-potential-42a-pareto-v1,60,148147.2666666667,11.5077233159,0.9286406382
