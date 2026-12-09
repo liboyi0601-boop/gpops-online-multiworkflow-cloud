@@ -172,7 +172,7 @@ public class NosfBaselinePolicy implements SchedulingPolicy, HierarchicalSchedul
 				else
 				{
 					DataArrival = parentCon.getWTask().getRealFinishTime()
-							+ parentCon.getDataSize()/StaticfinalTags.bandwidth;
+							+ ScheduleAgorithm.TransferModel.seconds(parentCon.getDataSize());
 				}
 
 				if(DataArrival > realDataArrival)

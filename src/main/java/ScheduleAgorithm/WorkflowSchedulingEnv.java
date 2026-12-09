@@ -91,7 +91,8 @@ public class WorkflowSchedulingEnv
 	{
 		if(action.getActionType() == SchedulingActionType.ALLOCATE_TO_EXISTING_VM)
 		{
-			allocateReadyWTaskToSaaSVm(action.getTask(), action.getTargetVm(), action.getRealDataArrival());
+			allocateReadyWTaskToSaaSVm(action.getTask(), action.getTargetVm(),
+					physicalDataArrival(action.getTask(), action.getTargetVm()), action.getReadyStartTime());
 			recordActionApplied(action, action.getTargetVm());
 		}
 		else if(action.getActionType() == SchedulingActionType.LEASE_NEW_VM_AND_ALLOCATE)
@@ -99,7 +100,8 @@ public class WorkflowSchedulingEnv
 			SaaSVm newVm = scaleUpVm(StaticfinalTags.currentTime, action.getNewVmType());
 			if(newVm != null)
 			{
-				allocateReadyWTaskToNewLeasedVm(action.getTask(), newVm, action.getReadyStartTime());
+				allocateReadyWTaskToNewLeasedVm(action.getTask(), newVm,
+						physicalDataArrival(action.getTask(), newVm), action.getReadyStartTime());
 			}
 			recordActionApplied(action, newVm);
 		}
@@ -107,15 +109,20 @@ public class WorkflowSchedulingEnv
 
 	public void allocateReadyWTaskToSaaSVm(WTask task, SaaSVm vm, int realDataArrival)
 	{
-		int vmRealReadyTime = StaticfinalTags.currentTime;
-		int vmReadyTimeWC = StaticfinalTags.currentTime;
+		allocateReadyWTaskToSaaSVm(task, vm, realDataArrival, realDataArrival);
+	}
+
+	private void allocateReadyWTaskToSaaSVm(WTask task, SaaSVm vm, int realDataArrival, int forecastReadyStart)
+	{
+		int vmRealReadyTime = Math.max(StaticfinalTags.currentTime, vm.getVmStartWorkTime());
+		int vmReadyTimeWC = Math.max(StaticfinalTags.currentTime, vm.getVmStartWorkTime());
 		int readyStartTime = realDataArrival;
-		int readyStartTimeWC = realDataArrival;
+		int readyStartTimeWC = forecastReadyStart;
 
 		if(!vm.getExecutingWTask().getTaskId().equals("initial"))
 		{
-			vmRealReadyTime = vm.getExecutingWTask().getRealFinishTime();
-			vmReadyTimeWC = vm.getExecutingWTask().getFinishTimeWithConfidency();
+			vmRealReadyTime = Math.max(vmRealReadyTime, vm.getExecutingWTask().getRealFinishTime());
+			vmReadyTimeWC = Math.max(vmReadyTimeWC, vm.getExecutingWTask().getFinishTimeWithConfidency());
 		}
 
 		if(vmRealReadyTime > readyStartTime)
@@ -173,10 +180,15 @@ public class WorkflowSchedulingEnv
 
 	public void allocateReadyWTaskToNewLeasedVm(WTask task, SaaSVm vm, int realDataArrival)
 	{
+		allocateReadyWTaskToNewLeasedVm(task, vm, realDataArrival, realDataArrival);
+	}
+
+	private void allocateReadyWTaskToNewLeasedVm(WTask task, SaaSVm vm, int realDataArrival, int forecastReadyStart)
+	{
 		int vmRealReadyTime = vm.getReadyTime();
 		int vmReadyTimeWC = vm.getReadyTime();
 		int readyStartTime = realDataArrival;
-		int readyStartTimeWC = realDataArrival;
+		int readyStartTimeWC = forecastReadyStart;
 
 		if(vmRealReadyTime > readyStartTime)
 		{
@@ -218,6 +230,18 @@ public class WorkflowSchedulingEnv
 			if(task.getRealStartTime() < vm.getExecutingWTask().getRealFinishTime())
 				System.out.println("等待任务的开始时间 < 执行任务完成时间！in allocateReadyWTaskToSaaSVm()");
 		}
+	}
+
+	/** Physics consumes realized shared input, never an algorithm's safety forecast. */
+	private static int physicalDataArrival(WTask task, SaaSVm target) {
+		int arrival = Math.max(StaticfinalTags.currentTime, task.getWorkFlowArrival());
+		for(workflow.ConstraintWTask edge : task.getParentTaskList()) {
+			WTask parent = edge.getWTask();
+			if(!parent.getFinishFlag()) throw new IllegalStateException("Cannot dispatch a task before parent completion");
+			int transfer = parent.getAllocateVm() == target ? 0 : TransferModel.seconds(edge.getDataSize());
+			arrival = Math.max(arrival, Math.addExact(parent.getRealFinishTime(), transfer));
+		}
+		return arrival;
 	}
 
 	public List<WTask> completeExecutingTasks(List<SaaSVm> nextFinishVmSet)

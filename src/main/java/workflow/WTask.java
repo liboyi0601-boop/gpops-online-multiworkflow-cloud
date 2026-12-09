@@ -16,6 +16,8 @@ public class WTask implements Serializable
 	private static final long serialVersionUID = 1L;
 
 	private final String taskId;
+	// TODO [新算法接入] 23 为新算法补充任务类型标记，默认值为 0。
+	private int tasktype; // 算法使用的任务类型标记，0表示尚未分类
 	private int taskWorkFlowId;  /*所属工作流的ID*/
 	private int WorkFlowArrival; /*所属工作流的到达时间*/
 	private int WorkFlowDeadline;
@@ -128,6 +130,15 @@ public class WTask implements Serializable
 
 	/**获取任务的ID*/
 	public String getTaskId(){return taskId;}
+
+	/**获取算法设置的任务类型标记*/
+	// TODO [新算法接入] 24 为新算法补充 gettasktype/settasktype，保留原调用名称。
+	public int gettasktype(){return tasktype;}
+	/**设置任务类型；保留调用方使用的小写方法名*/
+	public void settasktype(int tasktype)
+	{
+		this.tasktype = tasktype;
+	}
 
 	/**获取任务所在工作流的ID*/
 	public int getTaskWorkFlowId(){return taskWorkFlowId;}

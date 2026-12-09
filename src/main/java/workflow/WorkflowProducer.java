@@ -102,7 +102,7 @@ public class WorkflowProducer {
 					for(Constraint pc: task.getParentTaskList())//遍历一个任务的父节点约束
 					{
 						String parentTaskId = pc.getTaskId();//获得一个任务父节点的ID
-						int dataSize = pc.getDataSize();//获得数据传输量
+						long dataSize = pc.getDataSize();//获得数据传输量
 						//用模板中读出的父节点ID和数据传输量设置复制的父节点约束类
 						Constraint tempParentConstraint = new Constraint(parentTaskId, dataSize);
 						parentConstraintList.add(tempParentConstraint);//把生成的父节点约束加入父节点列表末尾
@@ -113,7 +113,7 @@ public class WorkflowProducer {
 					for(Constraint cc: task.getSuccessorTaskList())//遍历一个任务的子节点约束
 					{
 						String parentTaskId = cc.getTaskId();
-						int dataSize = cc.getDataSize();
+						long dataSize = cc.getDataSize();
 						Constraint tempParentConstraint = new Constraint(parentTaskId, dataSize);
 						successorConstraintList.add(tempParentConstraint);//把生成的子节点约束加入子节点列表末尾
 					}
@@ -236,7 +236,7 @@ public class WorkflowProducer {
 						for(Constraint pc: task.getParentIDList())
 						{
 							String parentTaskId = pc.getTaskId();//获得任务的id
-							int dataSize = pc.getDataSize();//获得数据量
+							long dataSize = pc.getDataSize();//获得数据量
 							Constraint tempParentConstraint = new Constraint(parentTaskId, dataSize);
 							parentConstraintList.add(tempParentConstraint);//把生成的约束加入父约束列表
 						}
@@ -247,7 +247,7 @@ public class WorkflowProducer {
 						for(Constraint cc: task.getSuccessorIDList())
 						{
 							String parentTaskId = cc.getTaskId();
-							int dataSize = cc.getDataSize();
+							long dataSize = cc.getDataSize();
 							Constraint tempSuccessorConstraint = new Constraint(parentTaskId, dataSize);
 							successorConstraintList.add(tempSuccessorConstraint);
 						}
@@ -268,7 +268,7 @@ public class WorkflowProducer {
 						for(Constraint parentCon: connectedTask.getParentIDList())//遍历每个任务的父节点
 						{//关联任务connectedTask的所有父任务
 							String parentID = parentCon.getTaskId();
-							int dataSize = parentCon.getDataSize();
+							long dataSize = parentCon.getDataSize();
 							for(WTask parentTask: tempTaskList)
 							{
 								if(parentID.equals(parentTask.getTaskId()))
@@ -283,7 +283,7 @@ public class WorkflowProducer {
 						for(Constraint successorCon: connectedTask.getSuccessorIDList())
 						{//关联任务connectedTask的所有子任务
 							String successorID = successorCon.getTaskId();
-							int dataSize = successorCon.getDataSize();
+							long dataSize = successorCon.getDataSize();
 							for(WTask successorTask: tempTaskList)
 							{
 								if(successorID.equals(successorTask.getTaskId()))
@@ -387,7 +387,7 @@ public class WorkflowProducer {
 						unCalculatedParent = true;
 
 						String parentId = con.getTaskId(); //父任务的Id
-						int dataSize = con.getDataSize();  //读取数据的大小
+						long dataSize = con.getDataSize();  //读取数据的大小
 
 						for(WTask joinTask: calculatedTaskList)
 						{

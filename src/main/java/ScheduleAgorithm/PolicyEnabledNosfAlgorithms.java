@@ -49,13 +49,15 @@ public class PolicyEnabledNosfAlgorithms
 	{
 		this.traceRecorder = traceRecorder == null ? new NoOpSchedulingTraceRecorder() : traceRecorder;
 		this.env = new WorkflowSchedulingEnv(this.traceRecorder); //初始化运行环境
-		this.preprocessor = new NosfPreprocessor();
+		this.preprocessor = hierarchicalPolicy instanceof RmwsSchedulingPolicy
+                ? ((RmwsSchedulingPolicy)hierarchicalPolicy).preprocessor() : new NosfPreprocessor();
 		this.nosfBaselinePolicy = new NosfBaselinePolicy();
 		this.baselinePolicy = resolveBaselinePolicy(baselinePolicy);
 		this.hierarchicalPolicy = resolveHierarchicalPolicy(hierarchicalPolicy, this.baselinePolicy);
 		this.stateBuilder = new StateBuilder();
 		this.taskCandidateSetBuilder = new CandidateTaskSetBuilder();
-		this.candidateVmSetBuilder = new CandidateVmSetBuilder();
+		this.candidateVmSetBuilder = hierarchicalPolicy instanceof RmwsSchedulingPolicy
+                ? ((RmwsSchedulingPolicy)hierarchicalPolicy).candidateBuilder() : new CandidateVmSetBuilder();
 		this.actionMaskBuilder = new ActionMaskBuilder();
 		this.decisionCount = 0;
 	}
@@ -68,7 +70,9 @@ public class PolicyEnabledNosfAlgorithms
 		decisionCount = 0;
 		List<Workflow> workflowList = getWorkflowList();
 
+		long initialEstimateStart = System.nanoTime();
 		preprocessor.initializeExecutionTimeEstimate(workflowList); //计算出每个任务在调度时使用的近似基准执行时间
+		RunDiagnostics.addPreprocessing(System.nanoTime() - initialEstimateStart);
 
 		List<SaaSVm> ActiveVmList = env.getActiveVmList(); //数据中心活动VM列表，初始为0
 		List<SaaSVm> OffVmList = env.getOffVmList(); //数据中心已关闭的VM列表
@@ -121,29 +125,19 @@ public class PolicyEnabledNosfAlgorithms
 			/*遍历当前同时到达的工作流，给每个工作流进行预处理*/
 			for(int k=0; k<workflowsArriveSynchronously.size(); k++)
 			{
-//				long startTime01 = getCpuTime( );
-				long startTime01 = System.currentTimeMillis();
+				long preprocessingStart = System.nanoTime();
 				preprocessor.preprocessWorkflow(workflowsArriveSynchronously.get(k));
-
-//				long endTime01 = getCpuTime();
-				long endTime01 = System.currentTimeMillis();
-
-				totalScheduleTime = totalScheduleTime + (endTime01-startTime01);
+				RunDiagnostics.addPreprocessing(System.nanoTime() - preprocessingStart);
 			}
 
 			List<WTask> readyWTaskList = new ArrayList<WTask>();//存放同时到达的工作流中的就绪任务
 			//对同时到达的工作流处理获得就绪任务list
 
-//			long startTime02 = getCpuTime();
-			long startTime02 = System.currentTimeMillis();
-
+			long readyScanStart = System.nanoTime();
 			readyWTaskList = preprocessor.collectReadyTasksForArrivals(workflowsArriveSynchronously);
+			RunDiagnostics.addPreprocessing(System.nanoTime() - readyScanStart);
 
 			scheduleReadyTaskToVM(readyWTaskList, ActiveVmList);
-
-//			long endTime02 = getCpuTime();
-			long endTime02 = System.currentTimeMillis();
-			totalScheduleTime = totalScheduleTime + (endTime02-startTime02);
 
 //			System.out.println("当前VM的ID"+VmId+" activeVmNum:"+VmRes.getActiveVmList().size()+" offVmNum:"+VmRes.getOffVmList().size());
 //			System.out.println("就绪任务数：" + readyWTaskList.size());
@@ -260,8 +254,7 @@ public class PolicyEnabledNosfAlgorithms
 					List<WTask> FinishedTaskSet = env.completeExecutingTasks(nextFinishVmSet);
 					sum = sum + FinishedTaskSet.size();
 
-//					long starTime03 = getCpuTime();
-					long starTime03 = System.currentTimeMillis();
+					long completionPreprocessingStart = System.nanoTime();
 					//更新该任务后继任务权值
 					preprocessor.updateSuccessorReadyTasks(FinishedTaskSet);
 
@@ -269,6 +262,7 @@ public class PolicyEnabledNosfAlgorithms
 						 * 此时的父任务有分配和完成标记，具体完成时间也已计算
 						 * 前面找出的紧急任务也在这个候选就绪队列中，此时的任务池中没有下一个到达的任务*/
 					List<WTask> candidateReadyTaskList = preprocessor.collectReadyTasksFromGlobalPool(GlobalTaskPool); //获取就绪任务
+					RunDiagnostics.addPreprocessing(System.nanoTime() - completionPreprocessingStart);
 					recordTaskFinish(FinishedTaskSet, candidateReadyTaskList);
 
 					/*因为刚才这个VM已完成了其上正在执行的任务，前面选的符合立即分配到该VM上的任务也分配完毕。
@@ -276,9 +270,6 @@ public class PolicyEnabledNosfAlgorithms
 					 * 所以再次给这些候选就绪队列调度一次VM*/
 					scheduleReadyTaskToVM(candidateReadyTaskList, ActiveVmList);
 
-//					long endTime03 = getCpuTime();
-					long endTime03 = System.currentTimeMillis();
-					totalScheduleTime = totalScheduleTime + (endTime03-starTime03);
 					//VmId = ActiveVmList.size() + OffVmList.size();
 
 					env.removeAllocatedTasksFromGlobalPool(candidateReadyTaskList);
@@ -389,6 +380,7 @@ public class PolicyEnabledNosfAlgorithms
 			System.out.println("Error: there exists active VMs at last!");
 		}
 
+		totalScheduleTime = RunDiagnostics.scheduleNanos() / 1000000L;
 		OutputExperimentResult(OffVmList, workflowList, totalScheduleTime);
 
 		env.clearRuntimeState();
@@ -409,35 +401,47 @@ public class PolicyEnabledNosfAlgorithms
 	/**在活动VM列表中寻找适合调度就绪队列的VM，VM上只允许执行一个任务，也只允许一个等待任务*/
 	public void scheduleReadyTaskToVM(List<WTask> taskList, List<SaaSVm> vmList)
 	{
+		long orderingStart = System.nanoTime();
 		//对就绪任务按照权重（最早完成时间）进行升序排序
-		Collections.sort(taskList, new AscendingWTaskByPECT());
+		if(hierarchicalPolicy instanceof RmwsSchedulingPolicy)Collections.sort(taskList,new Comparator<WTask>() {
+            public int compare(WTask a,WTask b){return Integer.compare(a.getLeastFinishTime(),b.getLeastFinishTime());}
+        });
+        else Collections.sort(taskList, new AscendingWTaskByPECT());
+		long orderingNanos = System.nanoTime() - orderingStart;
 
 		if(useBaselineFastPath())
 		{
-			scheduleReadyTaskToVmFast(taskList, vmList);
+			scheduleReadyTaskToVmFast(taskList, vmList, orderingNanos);
 			return;
 		}
 
 		while(true)
 		{
+			long decisionStart = System.nanoTime();
 			SchedulingState state = buildStateForSelectionIfNeeded();
-			TaskCandidateSet taskSet = taskCandidateSetBuilder.build(taskList, state);
+			TaskCandidateSet taskSet = taskCandidateSetBuilder.build(taskList, state);//构建当前有效任务集合
 			if(taskSet.isEmpty())
 			{
+				// The terminal empty scan has no dispatch observation to own its time.
+				RunDiagnostics.addPreprocessing(orderingNanos + System.nanoTime() - decisionStart);
 				break;
 			}
 
-			TaskActionMask taskMask = actionMaskBuilder.buildTaskMask(taskSet);
-			recordDecisionCandidate(taskSet, taskMask, vmList);
+			TaskActionMask taskMask = actionMaskBuilder.buildTaskMask(taskSet);//构建任务掩码，记录候选信息
+			recordDecisionCandidate(taskSet, taskMask, vmList);//记录当前有哪些候选、对应标记，以及资源数量等信息。
 
-			TaskSelection taskSelection = hierarchicalPolicy.selectTask(taskSet, state);
-			VmCandidateSet vmSet = candidateVmSetBuilder.build(taskSelection.getSelectedCandidate(), vmList, state);
-			VmActionMask vmMask = actionMaskBuilder.buildVmMask(vmSet);
+			TaskSelection taskSelection = hierarchicalPolicy.selectTask(taskSet, state);//调用实际策略选择任务
+			int allVmOptions = vmList.size() + 7;
+			VmCandidateSet vmSet = candidateVmSetBuilder.build(taskSelection.getSelectedCandidate(), vmList, state);//为任务构建资源候选
+			VmActionMask vmMask = actionMaskBuilder.buildVmMask(vmSet);//构建资源掩码
 			ResourceSelection resourceSelection = hierarchicalPolicy.selectResource(
-					taskSelection.getSelectedCandidate(), vmSet, state);
-			SchedulingAction action = resourceSelection.toSchedulingAction(taskSelection.getSelectedCandidate().getTask());
-			recordDecisionChosen(taskSelection, taskMask, taskSet, vmSet, vmMask, resourceSelection, action);
-			env.applyAction(action);
+					taskSelection.getSelectedCandidate(), vmSet, state);//调用策略选择资源
+			SchedulingAction action = resourceSelection.toSchedulingAction(taskSelection.getSelectedCandidate().getTask());//把选择转换成动作
+			recordDecisionChosen(taskSelection, taskMask, taskSet, vmSet, vmMask, resourceSelection, action);//记录本次选择
+			env.applyAction(action);//执行动作
+			RunDiagnostics.recordDecision(orderingNanos + System.nanoTime() - decisionStart,
+					taskSet.size(), allVmOptions, vmSet.size());
+			orderingNanos = 0;
 		}
 
 	}/*end: scheduleReadyTaskToVM*/
@@ -449,20 +453,36 @@ public class PolicyEnabledNosfAlgorithms
 				&& hierarchicalPolicy == nosfBaselinePolicy;
 	}
 
-	private void scheduleReadyTaskToVmFast(List<WTask> taskList, List<SaaSVm> vmList)
+	private void scheduleReadyTaskToVmFast(List<WTask> taskList, List<SaaSVm> vmList, long orderingNanos)
 	{
+		long readyCountStart = System.nanoTime();
+		int remainingReady = 0;
+		for(WTask task: taskList)
+			if(!task.getAllocatedFlag() && !task.getFinishFlag()) remainingReady++;
+		orderingNanos += System.nanoTime() - readyCountStart;
+		if(remainingReady == 0)
+		{
+			RunDiagnostics.addPreprocessing(orderingNanos);
+			return;
+		}
 		for(WTask scheduleTask: taskList)
 		{
+			long decisionStart = System.nanoTime();
 			if(scheduleTask.getAllocatedFlag() || scheduleTask.getFinishFlag())
 			{
 				continue;
 			}
 
 			TaskCandidateView taskCandidate = new TaskCandidateView(0, scheduleTask);
+			int allVmOptions = vmList.size() + 7;
 			VmCandidateSet vmSet = candidateVmSetBuilder.build(taskCandidate, vmList, null);
 			ResourceSelection resourceSelection = nosfBaselinePolicy.selectResource(taskCandidate, vmSet, null);
 			SchedulingAction action = resourceSelection.toSchedulingAction(scheduleTask);
 			env.applyAction(action);
+			RunDiagnostics.recordDecision(orderingNanos + System.nanoTime() - decisionStart,
+					remainingReady, allVmOptions, vmSet.size());
+			remainingReady--;
+			orderingNanos = 0;
 		}
 	}
 

@@ -126,7 +126,7 @@ public class StateBuilder
 			Map<WTask, Integer> downwardRankMap, Map<WTask, Integer> descendantWorkloadMap, int currentTime)
 	{
 		List<String> parentTaskIds = new ArrayList<String>();
-		List<Integer> parentDataSizes = new ArrayList<Integer>();
+		List<Long> parentDataSizes = new ArrayList<Long>();
 		for(ConstraintWTask parentTask: task.getParentTaskList())
 		{
 			parentTaskIds.add(parentTask.getWTask().getTaskId());
@@ -134,7 +134,7 @@ public class StateBuilder
 		}
 
 		List<String> successorTaskIds = new ArrayList<String>();
-		List<Integer> successorDataSizes = new ArrayList<Integer>();
+		List<Long> successorDataSizes = new ArrayList<Long>();
 		for(ConstraintWTask successorTask: task.getSuccessorTaskList())
 		{
 			successorTaskIds.add(successorTask.getWTask().getTaskId());
@@ -159,7 +159,7 @@ public class StateBuilder
 			allocatedVmId = task.getAllocateVm().getVmID();
 		}
 
-		int dataTransferPressure = sum(parentDataSizes) + sum(successorDataSizes);
+		long dataTransferPressure = sum(parentDataSizes) + sum(successorDataSizes);
 		int readyDuration = 0;
 		if(task.getEarliestStartTime() != -1 && currentTime > task.getEarliestStartTime())
 		{
@@ -305,7 +305,7 @@ public class StateBuilder
 		int maxSuccessorContribution = 0;
 		for(ConstraintWTask successor: task.getSuccessorTaskList())
 		{
-			int contribution = successor.getDataSize() / StaticfinalTags.bandwidth
+			int contribution = ScheduleAgorithm.TransferModel.seconds(successor.getDataSize())
 					+ computeUpwardRank(successor.getWTask(), rankMap);
 			if(contribution > maxSuccessorContribution)
 			{
@@ -343,7 +343,7 @@ public class StateBuilder
 		{
 			int contribution = computeDownwardRank(parent.getWTask(), rankMap)
 					+ parent.getWTask().getExecutionTimeWithConfidency()
-					+ parent.getDataSize() / StaticfinalTags.bandwidth;
+					+ ScheduleAgorithm.TransferModel.seconds(parent.getDataSize());
 			if(contribution > maxParentContribution)
 			{
 				maxParentContribution = contribution;
@@ -385,12 +385,12 @@ public class StateBuilder
 		return workload;
 	}
 
-	private int sum(List<Integer> values)
+	private long sum(List<Long> values)
 	{
-		int total = 0;
-		for(Integer value: values)
+		long total = 0;
+		for(Long value: values)
 		{
-			total += value.intValue();
+			total += value.longValue();
 		}
 		return total;
 	}

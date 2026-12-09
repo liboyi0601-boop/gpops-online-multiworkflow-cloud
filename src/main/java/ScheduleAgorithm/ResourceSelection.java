@@ -28,7 +28,7 @@ public final class ResourceSelection
 		if(selectedCandidate.getCandidateKind() == VmCandidateKind.EXISTING_VM)
 		{
 			return SchedulingAction.allocateToExistingVm(task, selectedCandidate.getTargetVm(),
-					selectedCandidate.getRealDataArrival());
+					selectedCandidate.getRealDataArrival(), selectedCandidate.getEstimatedReadyStartTime());
 		}
 
 		return SchedulingAction.leaseNewVmAndAllocate(task, selectedCandidate.getEstimatedReadyStartTime(),

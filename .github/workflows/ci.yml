@@ -13,8 +13,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build
-        run: scripts/build.sh
+      - name: Verify archived result checksums
+        run: sha256sum -c results/manifests/artifact_checksums.sha256
       - name: Smoke
         run: scripts/run_smoke.sh
       - name: Upload smoke outputs

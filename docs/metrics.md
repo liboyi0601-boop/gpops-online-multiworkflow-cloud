@@ -1,49 +1,18 @@
 # Metrics
 
-Primary table metrics:
+| Metric | Meaning |
+| --- | --- |
+| Total rental cost | Sum of rental charges over the simulation |
+| Positive time violation | Total positive workflow lateness divided by the total workflow deadline budget |
+| Deadline-miss ratio | Share of workflows finishing after their deadlines |
+| Success rate | Percentage of workflows meeting their deadlines |
+| Scheduling overhead | Cumulative scheduler time per task |
 
-- total rental cost
-- resource utilization
-- PositiveTimeViolation
-- CountViolation
-- SuccessRate
-- runtime / scheduling time
+Positive time violation uses the workflow's budget from arrival to deadline.
+The positive part makes an early finish contribute zero. The simulator also
+records signed time violation and per-decision latency summaries.
 
-`PositiveTimeViolation` is computed as
-`mean_w max(0, finish(w)-deadline(w)) / max(1, deadline(w)-arrival(w))`.
-Early finishes do not cancel late finishes.
-
-Auxiliary paper-aligned signed metrics:
-
-- TimeViolation
-- DeadlineDeviation
-
-Pareto labels:
-
-```text
-dominancePass =
-  costDelta <= 0 &&
-  positiveTimeViolationDelta <= 0 &&
-  countViolationDelta <= 0 &&
-  successRateDelta >= 0
-
-costDeadlineParetoPass =
-  costDelta <= 0 &&
-  countViolationDelta <= 0 &&
-  successRateDelta >= 0 &&
-  positiveTimeViolationDelta <= 0.005
-
-deadlineSafetyPass =
-  countViolationDelta <= 0 &&
-  successRateDelta >= 0 &&
-  positiveTimeViolationDelta <= 0
-
-signedOnlyRegression =
-  timeViolationDelta > 0 &&
-  positiveTimeViolationDelta <= 0 &&
-  countViolationDelta <= 0 &&
-  successRateDelta >= 0
-
-trueFailure =
-  countViolationDelta > 0 || successRateDelta < 0
-```
+The [metric implementation](../src/main/java/ScheduleAgorithm/UnifiedRunMetrics.java)
+defines the reported fields and units. The
+[analysis script](../scripts/analyze_unified.py) computes seed-block summaries
+and paired comparisons.

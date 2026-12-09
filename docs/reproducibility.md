@@ -1,160 +1,51 @@
-# Reproducibility
+# Reproduce the experiments
 
-Run all commands from the repository root.
+Use Bash, JDK 17, and Python 3.12. The [smoke test](artifact_evaluation.md#smoke-test)
+requires only Python's standard library and finishes after a single workload.
+Full experiments use a fresh JVM per job, an 8 GiB JVM heap limit, and up to
+four simultaneous standard jobs. The profiling jobs run sequentially.
 
-## Build
+## Check the plan and run one case
 
-```bash
-scripts/build.sh
-```
+From the repository root, install the statistical and plotting dependencies
+in a virtual environment.
 
-## Smoke
+~~~bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python scripts/run_unified.py plan --output outputs/plan
+python scripts/run_unified.py freeze --output outputs/unified
+python scripts/run_unified.py run --output outputs/unified --groups main --max-jobs 1
+~~~
 
-```bash
-scripts/run_smoke.sh
-```
+The plan records the selected jobs and reusable workload identities. Freezing
+builds the simulator, runs the test suite, and hashes the inputs, source, and
+execution setup. The final command runs one main workload under the four
+primary methods and the auxiliary RMWS comparison.
 
-## Main Mixed-Scale Experiment
+## Run the complete grid and build tables
 
-```bash
-scripts/run_main_mixed_scale.sh
-```
+Use the same frozen directory to resume and finish the planned jobs. Use a
+fresh directory and freeze again when changing the protocol or Java runtime.
 
-This is the main clean script for NOSF, RMWS-style, and GPOPS.  It is a
-paper-scale regeneration entrypoint, not a quick unit test; runtime depends on
-CPU load and Java VM warmup.
+~~~bash
+python scripts/run_unified.py run --output outputs/unified
+python scripts/run_unified.py validate --output outputs/unified
+python scripts/analyze_unified.py --output outputs/unified
+python plotting/make_gpops_paper_figures.py \
+  --table-dir outputs/unified/paper_tables \
+  --figure-dir outputs/unified/figures
+~~~
 
-The paper-scale artifact entrypoint with the publication output directory is:
+Validation checks completion and workload pairing before the analysis reads
+the results. The full grid comprises 721 jobs and 2,001 unique simulator runs.
+The resulting tables and figures are written inside the chosen run directory.
 
-```bash
-scripts/run_paper_main_rmws_scale_mixed.sh
-```
+To run only the primary four-method comparison without the formal registry,
+use `bash scripts/run_main_mixed_scale.sh`. See the
+[experiment design](experiments.md) for scales, seeds, and study groups.
 
-## NOSF-Style Medium/Large Validation
-
-```bash
-scripts/run_nosf_style_validation.sh
-```
-
-This writes `results/paper_nosf_style_medium1000/` and
-`results/paper_nosf_style_large200/`.  The exact template files are recorded in
-`template_manifest.csv`.
-
-## Bounded Ablation
-
-```bash
-scripts/run_ablation.sh
-```
-
-The ablation script runs a smaller fixed grid over GPOPS component variants:
-strict mode, no committed-cost term, no positive-risk term, no successor
-critical-path term, no resource-opportunity term, and no paid-residual reuse
-term.
-
-For the paper-scale ablation grid:
-
-```bash
-scripts/run_ablation_paper.sh
-```
-
-The paper-scale component ablation excludes `global-potential-strict` from
-`component_ablation_summary.csv`.  Strict mode is a conservative diagnostic
-variant, not the proposed method.  Its large-scale runtime overhead is audited
-separately:
-
-```bash
-scripts/run_strict_diagnostic.sh
-```
-
-The strict diagnostic uses a 30-minute row-level timeout and writes
-`runtime_blockers.csv` rows with
-`blockerReason=strict-runtime-prohibitive` instead of stopping the full
-supplementary pipeline.
-
-## Bounded Sensitivity
-
-```bash
-scripts/run_sensitivity.sh
-```
-
-The sensitivity script runs bounded sweeps for deadline factor, execution-time
-variance, transfer-size variance, and arrival intensity.  Transfer variance is
-applied to generated dependency-edge data sizes before the transient workload is
-written.
-
-For the paper-scale sensitivity grid and supplementary arrival sweep:
-
-```bash
-scripts/run_sensitivity_full.sh
-scripts/run_arrival_sensitivity.sh
-```
-
-To run a single sensitivity axis:
-
-```bash
-scripts/run_sensitivity_full.sh gamma
-scripts/run_sensitivity_full.sh alpha
-scripts/run_sensitivity_full.sh beta
-```
-
-For optional single-family stress tests:
-
-```bash
-scripts/run_family_stress.sh
-```
-
-This is appendix / reviewer-response evidence.  It is not required for the
-default mixed-workload paper-table package.
-
-## Summarize
-
-```bash
-python3 scripts/summarize_results.py results/main_mixed_scale
-```
-
-After paper-scale runs complete:
-
-```bash
-python3 scripts/summarize_paper_results.py
-```
-
-Explicit-input form:
-
-```bash
-python3 scripts/summarize_paper_results.py \
-  --main results/paper_main_rmws_scale_mixed \
-  --sensitivity-alpha results/paper_sensitivity_full/alpha \
-  --sensitivity-beta results/paper_sensitivity_full/beta \
-  --sensitivity-gamma results/paper_sensitivity_full/gamma \
-  --ablation results/paper_ablation \
-  --arrival results/paper_arrival_sensitivity \
-  --output results/paper_tables
-```
-
-Add `--family results/paper_family_stress` only when optional family-stress
-outputs should be included.
-
-## Clean
-
-```bash
-scripts/clean_outputs.sh
-```
-
-Generated workloads and large outputs are ignored by git.
-
-## Expected Runtime Class
-
-- Smoke: intended as a quick local check.
-- Ablation/sensitivity: bounded grids; use them to verify artifact wiring before
-  launching larger experiments.
-- Main mixed-scale: can take substantially longer because it spans six scales
-  and ten seeds.  Run it on an otherwise quiet machine if runtime comparisons
-  matter.
-
-## Artifact Status
-
-This repository is currently a paper-scale experiment artifact candidate.  It is
-suitable for rebuilding the included clean experiment pipeline and launching the
-paper-scale grids, but public artifact claims should remain conservative until
-dataset-source notes, release visibility, and extended result review are
-finalized.
+The [results index](../results/README.md) lists the bundled tables and their
+provenance. The expanded supplementary timing benchmark and single-choice VM
+replays have their own archived summary files.

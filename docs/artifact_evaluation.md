@@ -1,58 +1,33 @@
-# Artifact Evaluation Checklist
+# Artifact walkthrough
 
-Status: paper-scale experiment artifact candidate.  The scripts regenerate the
-main clean GPOPS comparison, NOSF-style validation, ablation, sensitivity,
-arrival sensitivity, optional family stress, and paper-table outputs.  The
-repository should not be advertised as a complete official-baseline artifact
-until public release and dataset-source notes are finalized.
+## Smoke test
 
-## Requirements
+With Bash, JDK 17, and Python 3 available, run the smoke test from the repository
+root.
 
-- Java 8-compatible compiler or newer JDK
-- Python 3 for result summarization
-- POSIX shell
+~~~bash
+bash scripts/run_smoke.sh
+python3 scripts/summarize_results.py outputs/smoke
+~~~
 
-## Commands
+The test runs 30 workflows with seed 311, checks that all four methods use the
+same input, and validates the output metrics. The expected final smoke-test
+message is `Smoke passed: 4 rows`.
 
-```bash
-scripts/build.sh
-scripts/run_smoke.sh
-scripts/run_paper_main_rmws_scale_mixed.sh
-scripts/run_nosf_style_validation.sh
-scripts/run_ablation_paper.sh
-scripts/run_sensitivity_full.sh
-scripts/run_arrival_sensitivity.sh
-python3 scripts/summarize_paper_results.py
-scripts/run_ablation.sh
-scripts/run_sensitivity.sh
-python3 scripts/summarize_results.py results/main_mixed_scale
-```
+| Output under `outputs/smoke/` | What to inspect |
+| --- | --- |
+| `algorithm44_long.csv` | Four method rows, with the same workload hash |
+| `algorithm44_summary.json` | Completed status, method list, and workload settings |
+| `records/` | Per-method metrics and run identifiers |
 
-`scripts/run_family_stress.sh` is intentionally optional appendix /
-reviewer-response evidence, not part of the default paper-table run.
+## Archived results
 
-## Expected Outputs
+Use the stored SHA-256 hashes to check the bundled table and figure bytes.
 
-- `algorithm44_long.csv`
-- `algorithm44_method_summary.csv`
-- `algorithm44_scale_summary.csv`
-- `algorithm44_seed_summary.csv`
-- `algorithm44_pareto_label_summary.csv`
-- `algorithm44_runtime_summary.csv`
-- `algorithm44_summary.json`
+~~~bash
+shasum -a 256 -c results/manifests/artifact_checksums.sha256
+~~~
 
-## Claim Verification
-
-Use `PositiveTimeViolation`, `CountViolation`, `SuccessRate`, and cost deltas in
-`algorithm44_method_summary.csv`.  Runtime overhead is reported separately and
-should be interpreted as a limitation.
-
-The default main methods are NOSF, RMWS-style, and GPOPS.  ROSA-style and
-IC-PCPD2-style adapters are diagnostic only and should not be treated as
-official reproduced baselines.
-
-## Cleaning
-
-```bash
-scripts/clean_outputs.sh
-```
+The [results index](../results/README.md) maps the table files to the experiment
+groups. Follow the [reproduction guide](reproducibility.md) to run the frozen
+protocol and generate fresh summaries.

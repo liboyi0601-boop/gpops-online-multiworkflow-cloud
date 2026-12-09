@@ -13,6 +13,8 @@ public class Workflow implements Serializable, Cloneable
 	private static final long serialVersionUID = 1L;
 
 	private int workflowId;
+	// TODO [新算法接入] 21 为新算法补充工作流类型标记，默认值为 0。
+	private int workflowtype; // 算法使用的工作流类型标记，0表示尚未分类
 	private final String workflowName;
 	private int arrivalTime;
 	private int makespan; //柳佳刚——记录工作流最快的完成时间，根据最初的基本执行时间计算
@@ -54,6 +56,15 @@ public class Workflow implements Serializable, Cloneable
 
 	/**获取工作流的名字*/
 	public String getWorkflowName(){return workflowName;}
+
+	/**获取算法设置的工作流类型标记*/
+	// TODO [新算法接入] 22 为新算法补充 getworkflowtype/setworkflowtype，保留原调用名称。
+	public int getworkflowtype(){return workflowtype;}
+	/**设置工作流类型；保留调用方使用的小写方法名*/
+	public void setworkflowtype(int workflowtype)
+	{
+		this.workflowtype = workflowtype;
+	}
 
 	/**获取工作流的到达时间*/
 	public int getArrivalTime(){return arrivalTime;}

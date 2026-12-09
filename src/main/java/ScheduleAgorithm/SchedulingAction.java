@@ -25,8 +25,14 @@ public final class SchedulingAction
 
 	public static SchedulingAction allocateToExistingVm(WTask task, SaaSVm targetVm, int realDataArrival)
 	{
+		return allocateToExistingVm(task, targetVm, realDataArrival, realDataArrival);
+	}
+
+	public static SchedulingAction allocateToExistingVm(WTask task, SaaSVm targetVm, int realDataArrival,
+			int estimatedReadyStartTime)
+	{
 		return new SchedulingAction(SchedulingActionType.ALLOCATE_TO_EXISTING_VM, task, targetVm,
-				realDataArrival, -1, -1);
+				realDataArrival, estimatedReadyStartTime, -1);
 	}
 
 	public static SchedulingAction leaseNewVmAndAllocate(WTask task, int readyStartTime, int newVmType)
