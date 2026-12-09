@@ -9,21 +9,21 @@ import java.io.Serializable;
 
 public class Constraint implements Serializable
 {
-	private static final long serialVersionUID = 1L;
+	private static final long serialVersionUID = 2L;
 
 	private final String taskId; //连接任务的Id，即可是前驱任务，也可以是后继任务
-	private final int dataSize;  //数据传输量(MB)
+	private final long dataSize;  //数据传输量(bytes)
 
 	/**
 	 * @param taskId: 任务ID
 	 * @param dataSize: 数据传输量
 	 * */
-	public Constraint(String taskId, int dataSize)
+	public Constraint(String taskId, long dataSize)
 	{
 		this.taskId = taskId;
 		this.dataSize = dataSize;
 	}
 
 	public String getTaskId(){return taskId;}
-	public int getDataSize(){return dataSize;}
+	public long getDataSize(){return dataSize;}
 }

@@ -7,21 +7,21 @@ import java.io.Serializable;
  * */
 public class ConstraintWTask implements Serializable
 {
-	private static final long serialVersionUID = 1L;
+	private static final long serialVersionUID = 2L;
 
 	private final WTask wTask; //连接任务
-	private final int dataSize; //数据传输量
+	private final long dataSize; //数据传输量
 
 	/**直接使用任务实例的前后约束关系
 	 * @param task: 任务实例
 	 * @param dataSize: 数据传输量
 	 * */
-	public ConstraintWTask(WTask task, int dataSize)
+	public ConstraintWTask(WTask task, long dataSize)
 	{
 		this.wTask = task;
 		this.dataSize = dataSize;
 	}
 
 	public WTask getWTask(){return wTask;}
-	public int getDataSize(){return dataSize;}
+	public long getDataSize(){return dataSize;}
 }

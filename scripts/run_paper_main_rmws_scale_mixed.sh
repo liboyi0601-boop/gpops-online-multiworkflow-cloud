@@ -11,7 +11,7 @@ scripts/build.sh
 java -cp "build/classes:lib/*" main.Algorithm44PaperScaleMixedMainRunner \
   --seeds=311,313,317,331,337,353,359,367,373,379 \
   --scales=30,50,100,200,500,1000 \
-  --methods=NOSF,RMWS-style,GPOPS \
+  --methods=nosf,rmws,gpops,smwdsa \
   --arrival-lambda=0.2 \
   --deadline-factor=4.0 \
   --execution-variance=0.2 \

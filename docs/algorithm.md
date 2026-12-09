@@ -27,12 +27,10 @@ implements task selection, VM admission, and resource scoring. See the
 
 ## Cost of a decision
 
-Task selection scans the ready queue. VM selection scans the candidates for the
-one selected task. Computing the opportunity term for an existing VM with paid
-capacity can itself inspect other ready tasks, so scoring cost depends on both
-the number of candidates and the size of the ready queue. The strict diagnostic
-mode uses a bounded VM candidate pool.
+Task selection scans the ready queue and caches task-pressure scores. VM
+selection scans the candidates for the chosen task and queries the opportunity
+index for competitors whose estimated durations fit the paid interval. Both
+the ready-queue size and candidate count therefore affect the decision cost.
 
-The public runner labels the main GPOPS mode
-`global-potential-42a-pareto-v1`. Use the [baseline guide](baselines.md) for the
-other method keys.
+The [method key](baselines.md) for the evaluated GPOPS implementation is
+`gpops`.

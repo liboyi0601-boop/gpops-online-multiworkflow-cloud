@@ -51,12 +51,17 @@ public final class CommittedIncrementalCostEstimator
 		{
 			return new Estimate(0, 0, 0, 0, 0, false, true, 0, candidate.getEstimatedCostIfAssigned());
 		}
-		int duration = Math.max(1, candidate.getEstimatedFinishTimeIfAssigned()
+		int leaseOrigin = Math.addExact(StaticfinalTags.currentTime, StaticfinalTags.createVmTime);
+		long duration = Math.max(1L, (long)candidate.getEstimatedFinishTimeIfAssigned()
 				- candidate.getEstimatedReadyStartTime());
-		int billedDuration = ceilToSlot(duration);
-		double incrementalCost = (billedDuration * parameter.getPrice()) / StaticfinalTags.VmSlot;
-		return new Estimate(candidate.getEstimatedReadyStartTime(),
-				candidate.getEstimatedReadyStartTime() + billedDuration, 0.0, 0.0, billedDuration,
+		long workStart = Math.max((long)leaseOrigin, candidate.getEstimatedReadyStartTime());
+		// Billing begins when the VM is boot-ready, including idle data wait.
+		long leaseDuration = Math.subtractExact(Math.addExact(workStart, duration), leaseOrigin);
+		int billedDuration = ceilToSlot(leaseDuration);
+		int committedEnd = Math.toIntExact(Math.addExact((long)leaseOrigin, billedDuration));
+		double incrementalCost = (billedDuration * parameter.getPrice()) / Math.max(1, StaticfinalTags.VmSlot);
+		return new Estimate(leaseOrigin,
+				committedEnd, 0.0, 0.0, billedDuration,
 				false, true, billedDuration, incrementalCost);
 	}
 
@@ -82,11 +87,11 @@ public final class CommittedIncrementalCostEstimator
 		return start + Math.max(1, slots) * slot;
 	}
 
-	private static int ceilToSlot(int duration)
+	private static int ceilToSlot(long duration)
 	{
-		int slot = Math.max(1, StaticfinalTags.VmSlot);
-		int slots = (duration + slot - 1) / slot;
-		return Math.max(slot, slots * slot);
+		long slot = Math.max(1, StaticfinalTags.VmSlot);
+		long slots = Math.max(1L, Math.addExact(duration, slot - 1) / slot);
+		return Math.toIntExact(Math.multiplyExact(slots, slot));
 	}
 
 	private static double billedCost(int start, int end, double price)

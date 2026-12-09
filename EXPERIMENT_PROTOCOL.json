@@ -1,0 +1,494 @@
+{
+  "defaults": {
+    "alpha": 0.2,
+    "beta": 0.2,
+    "gamma": 4.0,
+    "lambda": 0.2,
+    "startup_seconds": 97,
+    "billing_seconds": 3600,
+    "bandwidth_bytes_per_second": 13107200,
+    "time_unit": "integer seconds",
+    "edge_bytes": "signed 64-bit positive integer"
+  },
+  "main": {
+    "scales": [
+      30,
+      50,
+      100,
+      200,
+      500,
+      1000
+    ],
+    "seeds": [
+      311,
+      313,
+      317,
+      331,
+      337,
+      353,
+      359,
+      367,
+      373,
+      379
+    ],
+    "method_rows": 300,
+    "primary_plot_rows": 240
+  },
+  "environment_sensitivity": {
+    "seeds": [
+      311,
+      313,
+      317,
+      331,
+      337
+    ],
+    "axes": {
+      "alpha": {
+        "values": [
+          0.1,
+          0.15,
+          0.2,
+          0.25,
+          0.3,
+          0.35,
+          0.4,
+          0.45,
+          0.5
+        ],
+        "scales": [
+          200,
+          1000
+        ]
+      },
+      "beta": {
+        "values": [
+          0.1,
+          0.15,
+          0.2,
+          0.25,
+          0.3,
+          0.35,
+          0.4,
+          0.45,
+          0.5
+        ],
+        "scales": [
+          200,
+          1000
+        ]
+      },
+      "gamma": {
+        "values": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "scales": [
+          200,
+          1000
+        ]
+      },
+      "lambda": {
+        "values": [
+          0.05,
+          0.1,
+          0.2,
+          0.4,
+          0.8
+        ],
+        "scales": [
+          200,
+          500
+        ]
+      }
+    },
+    "planned_rows_including_repeated_default_references": 1500,
+    "reuse_rule": "Only reuse identical validated NEW protocol/source/input/algorithm/variant records; explicitly map shared default points."
+  },
+  "gpops_internal": {
+    "scales": [
+      200,
+      1000
+    ],
+    "seeds": [
+      311,
+      313,
+      317,
+      331,
+      337
+    ],
+    "external_baselines": [],
+    "components": [
+      "without-committed-cost",
+      "without-positive-risk",
+      "without-successor-critical-path",
+      "without-resource-opportunity-cost",
+      "without-paid-residual-reuse"
+    ],
+    "flows": [
+      "flow-boundary-only",
+      "flow-boundary-admission",
+      "flow-without-admission"
+    ],
+    "flow_contract": "Preserve same GPOPS task selection, change only specified resource layer; boundary-admission ties: cost then finish then candidate index.",
+    "single_coefficient_variants": [
+      {
+        "group": "task",
+        "coefficient_index": 0,
+        "coefficient_name": "subdeadline",
+        "factor": 0.5,
+        "key": "task-0-x05",
+        "received_provisional_key": "task-0-half"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 0,
+        "coefficient_name": "subdeadline",
+        "factor": 1.5,
+        "key": "task-0-x15",
+        "received_provisional_key": "task-0-double"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 1,
+        "coefficient_name": "workflow-positive-risk",
+        "factor": 0.5,
+        "key": "task-1-x05",
+        "received_provisional_key": "task-1-half"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 1,
+        "coefficient_name": "workflow-positive-risk",
+        "factor": 1.5,
+        "key": "task-1-x15",
+        "received_provisional_key": "task-1-double"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 2,
+        "coefficient_name": "successor-path",
+        "factor": 0.5,
+        "key": "task-2-x05",
+        "received_provisional_key": "task-2-half"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 2,
+        "coefficient_name": "successor-path",
+        "factor": 1.5,
+        "key": "task-2-x15",
+        "received_provisional_key": "task-2-double"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 3,
+        "coefficient_name": "successor-count",
+        "factor": 0.5,
+        "key": "task-3-x05",
+        "received_provisional_key": "task-3-half"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 3,
+        "coefficient_name": "successor-count",
+        "factor": 1.5,
+        "key": "task-3-x15",
+        "received_provisional_key": "task-3-double"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 4,
+        "coefficient_name": "outgoing-data",
+        "factor": 0.5,
+        "key": "task-4-x05",
+        "received_provisional_key": "task-4-half"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 4,
+        "coefficient_name": "outgoing-data",
+        "factor": 1.5,
+        "key": "task-4-x15",
+        "received_provisional_key": "task-4-double"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 5,
+        "coefficient_name": "slack",
+        "factor": 0.5,
+        "key": "task-5-x05",
+        "received_provisional_key": "task-5-half"
+      },
+      {
+        "group": "task",
+        "coefficient_index": 5,
+        "coefficient_name": "slack",
+        "factor": 1.5,
+        "key": "task-5-x15",
+        "received_provisional_key": "task-5-double"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 0,
+        "coefficient_name": "committed-cost",
+        "factor": 0.5,
+        "key": "resource-0-x05",
+        "received_provisional_key": "resource-0-half"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 0,
+        "coefficient_name": "committed-cost",
+        "factor": 1.5,
+        "key": "resource-0-x15",
+        "received_provisional_key": "resource-0-double"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 1,
+        "coefficient_name": "signed-workflow-risk",
+        "factor": 0.5,
+        "key": "resource-1-x05",
+        "received_provisional_key": "resource-1-half"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 1,
+        "coefficient_name": "signed-workflow-risk",
+        "factor": 1.5,
+        "key": "resource-1-x15",
+        "received_provisional_key": "resource-1-double"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 2,
+        "coefficient_name": "positive-risk-group",
+        "factor": 0.5,
+        "key": "resource-2-x05",
+        "received_provisional_key": "resource-2-half"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 2,
+        "coefficient_name": "positive-risk-group",
+        "factor": 1.5,
+        "key": "resource-2-x15",
+        "received_provisional_key": "resource-2-double"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 3,
+        "coefficient_name": "successor-risk",
+        "factor": 0.5,
+        "key": "resource-3-x05",
+        "received_provisional_key": "resource-3-half"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 3,
+        "coefficient_name": "successor-risk",
+        "factor": 1.5,
+        "key": "resource-3-x15",
+        "received_provisional_key": "resource-3-double"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 4,
+        "coefficient_name": "opportunity",
+        "factor": 0.5,
+        "key": "resource-4-x05",
+        "received_provisional_key": "resource-4-half"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 4,
+        "coefficient_name": "opportunity",
+        "factor": 1.5,
+        "key": "resource-4-x15",
+        "received_provisional_key": "resource-4-double"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 5,
+        "coefficient_name": "reuse",
+        "factor": 0.5,
+        "key": "resource-5-x05",
+        "received_provisional_key": "resource-5-half"
+      },
+      {
+        "group": "resource",
+        "coefficient_index": 5,
+        "coefficient_name": "reuse",
+        "factor": 1.5,
+        "key": "resource-5-x15",
+        "received_provisional_key": "resource-5-double"
+      }
+    ],
+    "joint_variants": [
+      "joint-x05",
+      "joint-x15",
+      "joint-mixed"
+    ],
+    "joint_factors": {
+      "joint-x05": {
+        "task": [
+          0.5,
+          0.5,
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ],
+        "resource": [
+          0.5,
+          0.5,
+          0.5,
+          0.5,
+          0.5,
+          0.5
+        ]
+      },
+      "joint-x15": {
+        "task": [
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5
+        ],
+        "resource": [
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5,
+          1.5
+        ]
+      },
+      "joint-mixed": {
+        "task": [
+          0.5,
+          1.5,
+          0.5,
+          1.5,
+          0.5,
+          1.5
+        ],
+        "resource": [
+          1.5,
+          0.5,
+          1.5,
+          0.5,
+          1.5,
+          0.5
+        ]
+      }
+    },
+    "notes": [
+      "Explicit x05/x15 keys denote exact 0.5/1.5 factors. Ambiguous received half/double keys are rejected.",
+      "Reuse-removal overlaps the component experiment; shared observations reference one run.",
+      "All three resource flow variants preserve the full GPOPS task selection and fixed NOSF reference."
+    ]
+  },
+  "cost_gate_diagnostic": {
+    "scales": [
+      50,
+      200
+    ],
+    "arrival_rates": [
+      0.2,
+      1.0
+    ],
+    "seeds": [
+      311,
+      313,
+      317,
+      331,
+      337
+    ],
+    "variants": [
+      "full",
+      "cost-gate-relaxed"
+    ],
+    "matched_cases_per_variant": 20
+  },
+  "overhead_profile": {
+    "scales": [
+      50,
+      200,
+      500
+    ],
+    "arrival_rates": [
+      0.2,
+      1.0
+    ],
+    "seeds": [
+      311,
+      313,
+      317
+    ],
+    "method": "gpops",
+    "runs": 18,
+    "record": [
+      "actual ready count",
+      "all active VMs plus seven types",
+      "filtered candidate count",
+      "decision latency ns",
+      "preprocessing ns"
+    ],
+    "report": [
+      "mean",
+      "P95",
+      "P99",
+      "maximum"
+    ],
+    "note": "Run-level quantiles are not pooled-decision quantiles; decision samples are not independent seeds. Record hardware and concurrency."
+  },
+  "opportunity_mechanism": {
+    "scales": [
+      50
+    ],
+    "seeds": [
+      311,
+      313,
+      317
+    ],
+    "runs": 3,
+    "status": "instrumented; collect only in dedicated mechanism mode with explicit denominators",
+    "required": [
+      "nonzero opportunity frequency with explicit denominator",
+      "same-state chosen-VM changes with opportunity removed",
+      "later reuse by tasks that were ready and higher-pressure at the original decision",
+      "separate mechanism observations from isolated total-performance causality"
+    ]
+  },
+  "execution": {
+    "method_order": [
+      "nosf",
+      "rmws",
+      "gpops",
+      "smwdsa",
+      "rmws-published"
+    ],
+    "jvm": "fresh JVM per case/variant job; methods sequential within common input case",
+    "timing_interpretation": "observed elapsed nanoseconds under the frozen order; no claim of JVM-order independence or CPU-only cost",
+    "planned_observations": 2241,
+    "unique_run_records": 2001,
+    "jobs": 721,
+    "standard_concurrency": 4,
+    "profile_concurrency": 1,
+    "heap": "8g",
+    "jvm_flags": [
+      "-XX:ActiveProcessorCount=2",
+      "-XX:ParallelGCThreads=2",
+      "-XX:ConcGCThreads=1"
+    ],
+    "profile_barrier": "All standard workers drain before serialized overhead/mechanism cases."
+  }
+}

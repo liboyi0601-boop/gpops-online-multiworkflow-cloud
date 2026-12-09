@@ -8,9 +8,9 @@ score combines incremental rental cost, deadline and successor-path risks, and
 the opportunity cost of consuming already-paid VM time that other ready tasks
 could use.
 
-This repository includes the Java simulator, workflow templates, experiment
-scripts, and a set of archived results. The public experiment suite compares
-GPOPS, NOSF, and an RMWS-style reimplementation.
+The artifact includes the evaluated Java simulator, workflow templates,
+experiment runners, and archived results for **NOSF, RMWS, GPOPS, and SMWDSA**.
+A separate RMWS reimplementation is included for the auxiliary comparison.
 
 [Quick start](#quick-start) · [Reproduce experiments](docs/reproducibility.md) · [Browse results](results/README.md) · [Cite the software](#citation)
 
@@ -27,11 +27,16 @@ python3 scripts/summarize_results.py outputs/smoke
 ~~~
 
 The smoke test builds the simulator and runs **30 mixed workflows, seed 311,
-and three methods**. Success ends with **`Smoke passed: 3 rows`**.
+and four methods**. Success ends with **`Smoke passed: 4 rows`**.
 The [per-run CSV and JSON outputs](docs/artifact_evaluation.md#smoke-test)
 are written to `outputs/smoke/`.
 
 ## Experiments and results
+
+![Rental cost, positive deadline violation, and deadline-miss ratio across workflow scales](results/figures/main-scale.png)
+
+The curves summarize ten matched seeds per workflow scale. Each method runs
+on the same inputs at 30, 50, 100, 200, 500, and 1,000 workflows.
 
 | Goal | Start here |
 | --- | --- |
@@ -40,10 +45,8 @@ are written to `outputs/smoke/`.
 | Check results provenance and file integrity | [Result files and verification](results/README.md) |
 | Trace the scheduler and interpret its metrics | [Algorithm](docs/algorithm.md), [baselines](docs/baselines.md), and [metrics](docs/metrics.md) |
 
-The main comparison uses six workflow counts from 30 to 1,000 and ten seeds.
-Start with the smoke test before launching the full grid. See the
-[manifest](results/manifests/paper_tables_manifest.json) for the exact provenance
-of the bundled tables.
+See the [manifest](results/manifests/paper_tables_manifest.json) for the source
+and protocol hashes tied to the archived results.
 
 ## Repository layout
 
@@ -52,7 +55,8 @@ of the bundled tables.
 | [`src/main/java/`](src/main/java/) | Scheduler, simulator, workload generator, and experiment runner |
 | [`scripts/`](scripts/) | Build, smoke test, experiment, and aggregation entry points |
 | [`data/`](data/README.md) | Workflow templates and data provenance notes |
-| [`results/`](results/README.md) | Archived CSV summaries and verification manifests |
+| [`results/`](results/README.md) | Archived CSV summaries, figure, and verification manifests |
+| [`EXPERIMENT_PROTOCOL.json`](EXPERIMENT_PROTOCOL.json) | Experiment grids, seeds, and simulator settings |
 | [`docs/`](docs/) | Method, simulator metrics, and experiment documentation |
 
 ## Citation

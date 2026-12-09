@@ -1,15 +1,14 @@
-# Methods in the public simulator
+# Methods
 
-| Method | Result key | Implementation |
+| Method | CLI and result key | Implementation |
 | --- | --- | --- |
-| NOSF | `nosf-original` | NOSF as implemented in this project |
-| RMWS-style | `rmws-style-source-compatible` | Source-compatible risk-based reimplementation inspired by RMWS |
-| GPOPS | `global-potential-42a-pareto-v1` | Main GPOPS mode in this artifact |
-| ROSA-style | `rosa-original` | Source-compatible diagnostic adapter |
-| IC-PCPD2-style | `ic-pcpd2-original` | Source-compatible diagnostic adapter |
+| NOSF | `nosf` | NOSF as implemented in the common simulator |
+| RMWS | `rmws` | Fixed-weight implementation used in the main comparison |
+| GPOPS | `gpops` | Opportunity-preserving scheduler evaluated in the main comparison |
+| SMWDSA | `smwdsa` | Supplied scheduling implementation with VM indexing that preserves scan and tie order in the regression fixtures |
+| RMWS (published-rule reimplementation) | `rmws-published` | Separate implementation of the published rule in the same simulator |
 
-The default mixed-workload comparison runs NOSF, RMWS-style, and GPOPS under
-the same simulator, arrival model, and metric pipeline. RMWS-style,
-ROSA-style, and IC-PCPD2-style are implementations maintained in this project.
-For a separate diagnostic run, select the optional adapters with
-`--methods=NOSF,ROSA,IC-PCPD2,RMWS-style,GPOPS`.
+The main figures compare the first four methods. The auxiliary RMWS comparison
+keeps the two RMWS implementations as separate result series. All methods in a
+matched case receive the same workload and share the simulator's physical
+timing and billing conventions.

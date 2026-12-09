@@ -26,3 +26,6 @@ checkpoints/
 logs/
 *.log
 *.zip
+
+.venv/
+__pycache__/

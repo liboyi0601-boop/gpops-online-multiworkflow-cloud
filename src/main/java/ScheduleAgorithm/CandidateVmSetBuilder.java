@@ -8,7 +8,7 @@ import vmInfo.SaaSVm;
 import vmInfo.VmResource.VmParameter;
 import workflow.ConstraintWTask;
 
-public final class CandidateVmSetBuilder
+public class CandidateVmSetBuilder
 {
 	public VmCandidateSet build(TaskCandidateView selectedTask, List<SaaSVm> vmList, SchedulingState state)
 	{
@@ -91,7 +91,7 @@ public final class CandidateVmSetBuilder
 				else
 				{
 					dataArrival = parentCon.getWTask().getRealFinishTime()
-							+ parentCon.getDataSize()/StaticfinalTags.bandwidth;
+							+ ScheduleAgorithm.TransferModel.seconds(parentCon.getDataSize());
 				}
 
 				if(dataArrival > realDataArrival)

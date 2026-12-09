@@ -30,7 +30,7 @@ public class TaskStateView
 	private final int downwardRank;
 	private final int criticalPathSlack;
 	private final int remainingDescendantWorkload;
-	private final int dataTransferPressure;
+	private final long dataTransferPressure;
 	private final int readyDuration;
 	private final boolean pathLastFlag;
 	private final boolean pathFirstFlag;
@@ -44,20 +44,20 @@ public class TaskStateView
 	private final int pcpNum;
 	private final boolean inGlobalTaskPool;
 	private final List<String> parentTaskIds;
-	private final List<Integer> parentDataSizes;
+	private final List<Long> parentDataSizes;
 	private final List<String> successorTaskIds;
-	private final List<Integer> successorDataSizes;
+	private final List<Long> successorDataSizes;
 
 	public TaskStateView(String taskId, int workflowId, int workflowArrival, int workflowDeadline, int baseExecutionTime,
 			int baseStartTime, int baseFinishTime, int realBaseExecutionTime, int realExecutionTime,
 			int executionTimeWithConfidency, int realStartTime, int startTimeWithConfidency, int earliestStartTime,
 			int leastStartTime, int realFinishTime, int finishTimeWithConfidency, int earliestFinishTime,
 			int leastFinishTime, int subDeadline, int subSpan, int upwardRank, int downwardRank,
-			int criticalPathSlack, int remainingDescendantWorkload, int dataTransferPressure, int readyDuration,
+			int criticalPathSlack, int remainingDescendantWorkload, long dataTransferPressure, int readyDuration,
 			boolean pathLastFlag, boolean pathFirstFlag, String pathFirstTaskId, String pathLastTaskId,
 			boolean allocatedFlag, int allocatedVmId, boolean finishFlag, boolean newStartVm, int priority,
-			int pcpNum, boolean inGlobalTaskPool, List<String> parentTaskIds, List<Integer> parentDataSizes,
-			List<String> successorTaskIds, List<Integer> successorDataSizes)
+			int pcpNum, boolean inGlobalTaskPool, List<String> parentTaskIds, List<Long> parentDataSizes,
+			List<String> successorTaskIds, List<Long> successorDataSizes)
 	{
 		this.taskId = taskId;
 		this.workflowId = workflowId;
@@ -97,9 +97,9 @@ public class TaskStateView
 		this.pcpNum = pcpNum;
 		this.inGlobalTaskPool = inGlobalTaskPool;
 		this.parentTaskIds = Collections.unmodifiableList(new ArrayList<String>(parentTaskIds));
-		this.parentDataSizes = Collections.unmodifiableList(new ArrayList<Integer>(parentDataSizes));
+		this.parentDataSizes = Collections.unmodifiableList(new ArrayList<Long>(parentDataSizes));
 		this.successorTaskIds = Collections.unmodifiableList(new ArrayList<String>(successorTaskIds));
-		this.successorDataSizes = Collections.unmodifiableList(new ArrayList<Integer>(successorDataSizes));
+		this.successorDataSizes = Collections.unmodifiableList(new ArrayList<Long>(successorDataSizes));
 	}
 
 	public String getTaskId() { return taskId; }
@@ -126,7 +126,7 @@ public class TaskStateView
 	public int getDownwardRank() { return downwardRank; }
 	public int getCriticalPathSlack() { return criticalPathSlack; }
 	public int getRemainingDescendantWorkload() { return remainingDescendantWorkload; }
-	public int getDataTransferPressure() { return dataTransferPressure; }
+	public long getDataTransferPressure() { return dataTransferPressure; }
 	public int getReadyDuration() { return readyDuration; }
 	public boolean getPathLastFlag() { return pathLastFlag; }
 	public boolean getPathFirstFlag() { return pathFirstFlag; }
@@ -140,7 +140,7 @@ public class TaskStateView
 	public int getPcpNum() { return pcpNum; }
 	public boolean getInGlobalTaskPool() { return inGlobalTaskPool; }
 	public List<String> getParentTaskIds() { return parentTaskIds; }
-	public List<Integer> getParentDataSizes() { return parentDataSizes; }
+	public List<Long> getParentDataSizes() { return parentDataSizes; }
 	public List<String> getSuccessorTaskIds() { return successorTaskIds; }
-	public List<Integer> getSuccessorDataSizes() { return successorDataSizes; }
+	public List<Long> getSuccessorDataSizes() { return successorDataSizes; }
 }

@@ -494,7 +494,7 @@ public class NOSF_Algorithms
 					else
 					{
 						int tempDataArrival = parentConWTask.getWTask().getRealFinishTime()
-								+ parentConWTask.getDataSize()/StaticfinalTags.bandwidth;
+								+ ScheduleAgorithm.TransferModel.seconds(parentConWTask.getDataSize());
 						if(tempDataArrival > MaxDataArrival)
 						{
 							MaxDataArrival = tempDataArrival; //找到最大数据到达时间
@@ -597,7 +597,7 @@ public class NOSF_Algorithms
 					{//对任务的每个后续任务进行检测
 						if(sucessorConn.getWTask().getLeastFinishTime() != -1)
 						{
-							int tempLeastFT = sucessorConn.getWTask().getLeastStartTime() - sucessorConn.getDataSize()/StaticfinalTags.bandwidth;
+							int tempLeastFT = sucessorConn.getWTask().getLeastStartTime() - ScheduleAgorithm.TransferModel.seconds(sucessorConn.getDataSize());
 							if(tempLeastFT < leastFinishTime)
 							{
 								leastFinishTime = tempLeastFT; //在后继任务的完成时间中找最小的
@@ -681,7 +681,7 @@ public class NOSF_Algorithms
 					{//对任务的每个后续任务进行检测
 						if(ParentConn.getWTask().getEarliestStartTime() != -1)
 						{
-							int tempEarliestST = ParentConn.getWTask().getEarliestFinishTime() + ParentConn.getDataSize()/StaticfinalTags.bandwidth;
+							int tempEarliestST = ParentConn.getWTask().getEarliestFinishTime() + ScheduleAgorithm.TransferModel.seconds(ParentConn.getDataSize());
 							if(tempEarliestST > earliestStartTime)
 							{
 								earliestStartTime = tempEarliestST; //找出最早的开始时间
@@ -766,7 +766,7 @@ public class NOSF_Algorithms
 					{
 						if(ConWTask.getWTask().getPCPNum() == -1)//如果该父节点没有分配关键路径
 						{
-							int DataArrivalTime =ConWTask.getWTask().getEarliestFinishTime()+ConWTask.getDataSize()/StaticfinalTags.bandwidth;
+							int DataArrivalTime =ConWTask.getWTask().getEarliestFinishTime()+ScheduleAgorithm.TransferModel.seconds(ConWTask.getDataSize());
 							if(DataArrivalTime > maxCPdataArrivalTime)
 							{   //从父节点中找基本完成时间最大的那一个，并记录父节点为PCP计算的开始节点
 								maxCPdataArrivalTime = DataArrivalTime;
@@ -803,7 +803,7 @@ public class NOSF_Algorithms
 					//找出关键父任务
 					if(conWTask.getWTask().getPCPNum() == -1)
 					{
-						int DataArivalTime = conWTask.getWTask().getEarliestFinishTime()+conWTask.getDataSize()/StaticfinalTags.bandwidth;
+						int DataArivalTime = conWTask.getWTask().getEarliestFinishTime()+ScheduleAgorithm.TransferModel.seconds(conWTask.getDataSize());
 						if (DataArivalTime > maxCPdataArrivalTime)
 						{
 							tempCPTask = conWTask.getWTask();
@@ -961,7 +961,7 @@ public class NOSF_Algorithms
 					else
 					{
 						DataArrival = parentCon.getWTask().getRealFinishTime()
-								+ parentCon.getDataSize()/StaticfinalTags.bandwidth;
+								+ ScheduleAgorithm.TransferModel.seconds(parentCon.getDataSize());
 					}
 
 					if(DataArrival > realDataArrival)

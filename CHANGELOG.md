@@ -2,10 +2,8 @@
 
 ## Unreleased
 
-- Added a quick-start walkthrough and a map from experiments to archived results.
-- Made regenerated tables default to local output directories and added checksum
-  verification for the tracked result tables.
-- Fixed the strict diagnostic launcher to run its matched NOSF reference first.
+- Added the evaluated four-method simulator, frozen experiment workflow, and archived results.
+- Added a quick start, result checksums, and experiment documentation.
 
 ## 0.1.0
 

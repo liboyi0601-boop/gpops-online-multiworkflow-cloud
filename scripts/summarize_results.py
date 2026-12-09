@@ -1,41 +1,27 @@
 #!/usr/bin/env python3
+"""Print the method summaries for a completed simulator run."""
 import csv
 import json
 import sys
 from pathlib import Path
 
 
-def main() -> int:
+def main():
     if len(sys.argv) != 2:
         print("usage: summarize_results.py <result-dir>", file=sys.stderr)
         return 2
-    result_dir = Path(sys.argv[1])
-    long_csv = result_dir / "algorithm44_long.csv"
-    method_csv = result_dir / "algorithm44_method_summary.csv"
-    summary_json = result_dir / "algorithm44_summary.json"
-    for path in (long_csv, method_csv, summary_json):
-        if not path.exists():
-            raise SystemExit(f"missing expected result file: {path}")
-
-    with summary_json.open() as fh:
-        summary = json.load(fh)
-    print("status:", summary.get("status"))
-    print("methodRows:", summary.get("methodRows"))
-    print("runtimeBlockedRows:", summary.get("runtimeBlockedRows"))
-    print("performanceClaim:", summary.get("performanceClaim"))
-    print()
-    with method_csv.open(newline="") as fh:
-        reader = csv.DictReader(fh)
-        for row in reader:
-            print(
-                row["methodKey"],
-                "rows=", row["rowCount"],
-                "costDelta=", row["meanCostDeltaVsNosf"],
-                "positiveDelta=", row["meanPositiveTimeViolationDeltaVsNosf"],
-                "countDelta=", row["meanCountViolationDeltaVsNosf"],
-                "successDelta=", row["meanSuccessRateDeltaVsNosf"],
-                "runtimeRatio=", row["meanRuntimeRatioVsNosf"],
-            )
+    root = Path(sys.argv[1])
+    with (root / "algorithm44_summary.json").open() as handle:
+        summary = json.load(handle)
+    print(f"{summary['status']} — {summary['methodRows']} method rows")
+    with (root / "algorithm44_long.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    print("method\truns\tmean rental cost\tmean deadline-miss ratio")
+    for method in dict.fromkeys(row["methodKey"] for row in rows):
+        matched = [row for row in rows if row["methodKey"] == method]
+        cost = sum(float(row["totalRentalCost"]) for row in matched) / len(matched)
+        miss = sum(float(row["countViolationRatio"]) for row in matched) / len(matched)
+        print(f"{method}\t{len(matched)}\t{cost:.4f}\t{miss:.4%}")
     return 0
 
 

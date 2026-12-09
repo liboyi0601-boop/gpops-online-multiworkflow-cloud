@@ -1,28 +1,41 @@
 # Results and provenance
 
-[`paper_tables/`](paper_tables/) contains the archived tables from the public
-three-method experiment suite. The [generation manifest](manifests/paper_tables_manifest.json)
-records the source commit, tool versions, input directories, and table hashes.
+The [manifest](manifests/paper_tables_manifest.json) records the evaluated
+Java source hash, experiment-protocol hash, validated run count, and SHA-256
+checksums. The simulator source in this repository matches the source used
+for the archived main experiment.
 
 | Study | Archived outputs |
 | --- | --- |
-| Main mixed-scale comparison | [By scale](paper_tables/table_main_by_scale.csv) and [overall](paper_tables/table_main_overall.csv) |
-| Component ablation | [Ablation summary](paper_tables/table_ablation.csv) |
-| Sensitivity | [Execution-time uncertainty](paper_tables/table_sensitivity_alpha.csv), [transfer-size uncertainty](paper_tables/table_sensitivity_beta.csv), [deadline factor](paper_tables/table_sensitivity_gamma.csv), and [arrival rate](paper_tables/table_arrival_sensitivity.csv) |
-| Runtime | [Timing summary](paper_tables/table_runtime.csv) |
+| Main mixed-scale comparison | [By scale](paper_tables/table_main_by_scale.csv), [overall](paper_tables/table_main_overall.csv), and [figure](figures/main-scale.png) |
+| Component and flow ablation | [Components](paper_tables/table_ablation.csv) and [flows](paper_tables/table_flows.csv) |
+| Environmental sensitivity | [Execution time](paper_tables/table_sensitivity_alpha.csv), [transfer size](paper_tables/table_sensitivity_beta.csv), [deadline factor](paper_tables/table_sensitivity_gamma.csv), and [arrival rate](paper_tables/table_arrival_sensitivity.csv) |
+| Parameter sensitivity and statistics | [Weight perturbations](paper_tables/table_weights.csv) and [paired tests](paper_tables/table_statistical_tests.csv) |
+| Auxiliary RMWS comparison | [Results for both RMWS implementations](paper_tables/table_rmws_comparison.csv) |
 
-The NOSF-style table is an empty placeholder in this snapshot. The generation
-manifest lists the studies present in the archive. The
-[baseline notes](../docs/baselines.md) explain the scope of source-compatible
-implementations.
+The main figures include NOSF, RMWS, GPOPS, and SMWDSA. The archived tables
+also identify the separate `rmws-published` runs. Each method has 60 matched
+main cases, aggregated in ten independent seed blocks.
 
-The checksums apply to the tracked files with LF line endings. Verify them
-from the repository root.
+## Supplementary timing and mechanism summaries
+
+- [Controlled timings](supplement/timing-controlled.csv), [timings by scale](supplement/timing-by-scale.csv),
+  and [timings by arrival rate](supplement/timing-by-arrival-rate.csv)
+- [Opportunity observations by seed](supplement/opportunity-by-seed.csv)
+  and [selected single-choice replays](supplement/opportunity-replays.csv)
+
+The supplementary CSVs cover the expanded timing and mechanism experiments.
+The core [experiment runner](../scripts/run_unified.py) reproduces the studies
+specified in the public protocol. The expanded experiments here are supplied as
+summary data.
+
+## Verify the archive
+
+From the repository root, run the checksum verification command.
 
 ~~~bash
 shasum -a 256 -c results/manifests/artifact_checksums.sha256
 ~~~
 
-Per-run CSVs, transient workloads, and intermediate outputs are generated locally.
-Follow the [reproduction guide](../docs/reproducibility.md) to run the experiments
-and rebuild aggregate tables under `outputs/paper_tables/`.
+The checksums apply to the tracked files with LF line endings. Run outputs and
+transient workloads are generated under your chosen local output directory.

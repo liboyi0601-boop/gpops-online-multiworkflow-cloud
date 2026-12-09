@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -25,13 +24,17 @@ import org.dom4j.io.SAXReader;
 import ScheduleAgorithm.DeadlineViolationMetrics;
 import ScheduleAgorithm.ExperimentMetrics;
 import ScheduleAgorithm.GlobalPotentialSchedulingPolicy;
-import ScheduleAgorithm.IC_PCPD2_Algorithms;
 import ScheduleAgorithm.JsonSupport;
-import ScheduleAgorithm.NOSF_Algorithms;
 import ScheduleAgorithm.NoOpSchedulingTraceRecorder;
 import ScheduleAgorithm.PolicyEnabledNosfAlgorithms;
-import ScheduleAgorithm.ROSA_Algorithms;
+import ScheduleAgorithm.RmwsSchedulingPolicy;
 import ScheduleAgorithm.RmwsStyleSchedulingPolicy;
+import ScheduleAgorithm.RunDiagnostics;
+import ScheduleAgorithm.RunProtocol;
+import ScheduleAgorithm.UnifiedRunMetrics;
+import ScheduleAgorithm.WorkloadFingerprint;
+// TODO [新算法接入] 01 导入新增的 String_parallel_scheduling 调度器。
+import ScheduleAgorithm.String_parallel_scheduling;
 import share.PerformanceValue;
 import share.StaticfinalTags;
 import workflow.Constraint;
@@ -43,27 +46,41 @@ import workflow.Workflow;
 import workflow.WorkflowDatasetIO;
 import workflow.WorkflowProducer;
 
-public final class Algorithm44PaperScaleMixedMainRunner
-{
+/**
+ * 批量运行 NOSF、RMWS、GPOPS 和 String-parallel，并输出每轮结果。
+ * 解析种子、规模、模板和波动参数，为同一案例生成共同输入，再分别读取输入运行各算法。
+ * 每完成一次运行就写入 algorithm44_long.csv，并更新 algorithm44_summary.json 中的参数与完成状态。
+ * 本类是独立运行入口；调度细节由策略或调度器处理，敏感性分析由另一入口启动。
+ */
+public final class Algorithm44PaperScaleMixedMainRunner {
+	// 实验参数区：以下是默认值，main 开始时会用命令行参数覆盖相应配置。
+	// Java 入口的默认结果目录；运行脚本可通过 --output-dir 指定另一个目录。
 	private static Path OUTPUT_DIR = Paths.get("experiment-results",
 			"algorithm44-paper-scale-mixed-main");
+	// 保存生成的工作流负载，供同组算法分别读取；XML_DIR 存放原始 DAG 模板。
 	private static Path WORKLOAD_DIR = OUTPUT_DIR.resolve("workloads");
+	// 默认重新计算；显式传入 --resume 时读取已完成的明细。
 	private static boolean resumeExisting = false;
+	private static String gpopsVariant = "full";
+	private static Path workloadCacheDirectory;
 	private static Path XML_DIR = Paths.get("data", "templates", "xml");
 	private static String templateLabel = "mixed";
 	private static String[] xmlFiles;
+	// seeds 控制随机负载；scales 是每次运行的工作流数量，每个工作流又包含多个任务。
 	private static long[] seeds = new long[] {311L, 313L, 317L, 331L, 337L, 353L, 359L, 367L, 373L, 379L};
 	private static int[] scales = new int[] {30, 50, 100, 200, 500, 1000};
+	// 论文环境参数：λ 为到达率，γ 为截止期系数，α/β 为执行/传输波动系数。
 	private static double arrivalLambda = 0.2;
 	private static double deadlineFactor = 4.0;
 	private static double executionVarianceAlpha = 0.2;
 	private static double transferVarianceBeta = 0.2;
+	// z：预处理计算基础置信执行时长时，标准差前面的系数。
 	private static final double VAR_DEVIATION = 1.0;
-	private static final int ROSA_RUNTIME_BLOCKED_MIN_SCALE = 1000;
-	private static String[] methods = new String[] {"nosf-original",
-			"rmws-style-source-compatible", "global-potential-42a-pareto-v1"};
-	private static final double POSITIVE_VIOLATION_TOLERANCE = 0.005;
-	private static final String METRIC_SET = "PositiveTimeViolation-primary RMWS-style paper-scale mixed metrics";
+	// 选择本次运行的算法；运行四种时可传入 --methods=NOSF,RMWS,GPOPS,String-parallel。
+	// TODO [新算法接入] 02 主实验算法列表：加入 string-parallel；保留当前选择的算法和参数。
+	private static String[] methods = new String[] {"nosf",
+			"rmws", "gpops","smwdsa","rmws-published"};
+	private static final String METRIC_SET = "PositiveTimeViolation-primary project7 metrics";
 	private static final String[] MIXED_XML_FILES = new String[] {
 			"CyberShake_30.xml", "CyberShake_50.xml", "CyberShake_100.xml", "CyberShake_1000.xml",
 			"Montage_25.xml", "Montage_50.xml", "Montage_100.xml", "Montage_1000.xml",
@@ -72,92 +89,59 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			"Epigenomics_24.xml", "Epigenomics_46.xml", "Epigenomics_100.xml", "Epigenomics_997.xml"
 	};
 
-	private Algorithm44PaperScaleMixedMainRunner()
-	{
-	}
 
-	static
-	{
-		xmlFiles = MIXED_XML_FILES;
-	}
-
-	public static void main(String[] args) throws Exception
-	{
-		parseArgs(args);
-		applyExperimentParameters();
-		Files.createDirectories(OUTPUT_DIR);
-		Files.createDirectories(WORKLOAD_DIR);
-		List<ResultRow> rows = new ArrayList<ResultRow>();
-		List<BlockerRow> blockers = new ArrayList<BlockerRow>();
-		Set<String> completedKeys = new HashSet<String>();
-		if(resumeExisting)
-		{
-			loadExistingRows(rows, completedKeys);
-			loadExistingBlockers(blockers, completedKeys);
-			applyNosfDeltas(rows);
-			System.out.println("Algorithm44 resume loaded rows=" + rows.size()
-					+ " blockers=" + blockers.size());
-		}
-		int totalRuns = seeds.length * scales.length * methods.length;
-		int completedRuns = completedKeys.size();
-		for(long runSeed: seeds)
-		{
-			for(int scale: scales)
-			{
-				Path workloadPath = ensureWorkload(scale, runSeed);
-				for(String methodKey: methods)
-				{
-					String key = runKey(templateLabel, scale, runSeed, methodKey);
-					if(completedKeys.contains(key))
-					{
-						continue;
-					}
-					System.out.println("Algorithm44 progress start: " + (completedRuns + 1) + "/" + totalRuns
-							+ " seed=" + runSeed + " scale=" + scale + " method=" + methodKey);
-					if(isRuntimeBlocked(methodKey, scale))
-					{
-						blockers.add(new BlockerRow(templateLabel, scale, runSeed, workloadPath, methodKey,
-								"runtime-blocked", "ROSA source-compatible baseline exceeded interactive bound at scale 1000"));
-					}
-					else
-					{
-						rows.add(runMethod(scale, runSeed, workloadPath, methodKey));
-					}
-					completedKeys.add(key);
-					completedRuns++;
-					writeAllOutputs(rows, blockers, completedRuns == totalRuns);
-					System.out.println("Algorithm44 progress done: " + completedRuns + "/" + totalRuns
-							+ " seed=" + runSeed + " scale=" + scale + " method=" + methodKey);
-				}
-			}
-		}
-		writeAllOutputs(rows, blockers, true);
-		System.out.println("Algorithm44 paper-scale mixed main complete: " + OUTPUT_DIR);
-	}
-
-	private static boolean isRuntimeBlocked(String methodKey, int scale)
-	{
-		return "rosa-original".equals(methodKey) && scale >= ROSA_RUNTIME_BLOCKED_MIN_SCALE;
-	}
-
-	private static void writeAllOutputs(List<ResultRow> rows, List<BlockerRow> blockers, boolean complete) throws IOException
-	{
-		applyNosfDeltas(rows);
-		writeLongCsv(rows);
-		writeMethodSummaryCsv(rows);
-		writeScaleSummaryCsv(rows);
-		writeSeedSummaryCsv(rows);
-		writeParetoLabelSummaryCsv(rows);
-		writeRuntimeSummaryCsv(rows);
-		writeAuditSummaryCsv(rows);
-		writeFamilySummaryCsv(rows);
-		writeFamilyScaleSummaryCsv(rows);
-		writeRuntimeBlockersCsv(blockers);
-		writeTemplateManifestCsv();
-		writeSummary(rows, blockers, complete);
-		writeAliasCopies();
-	}
-
+    static { xmlFiles = MIXED_XML_FILES; }
+    /** 控制台总流程：读参数、生成同批输入、逐算法运行、逐轮写 CSV。 */
+    public static void main(String[] args) throws Exception {parseArgs(args);
+        //检查参数是否合法
+        if (new HashSet<String>(Arrays.asList(methods)).size() != methods.length)
+            throw new IllegalArgumentException("Duplicate algorithms");
+        Set<Long> seedSet = new HashSet<Long>();
+        for (long s : seeds) 
+        	if (!seedSet.add(s)) 
+        		throw new IllegalArgumentException("Duplicate seeds");
+        Set<Integer> scaleSet = new HashSet<Integer>();
+        for (int s : scales)
+        	if (s <= 0 || !scaleSet.add(s)) 
+        		throw new IllegalArgumentException("Invalid/duplicate scale");
+        //环境参数要求
+        if (!Double.isFinite(arrivalLambda) || arrivalLambda <= 0 || !Double.isFinite(deadlineFactor) || deadlineFactor <= 0
+                || !Double.isFinite(executionVarianceAlpha) || executionVarianceAlpha < 0
+                || !Double.isFinite(transferVarianceBeta) || transferVarianceBeta < 0)
+            throw new IllegalArgumentException("Invalid environment parameters");
+        applyExperimentParameters();//将参数应用到项目全局配置
+        validateRunMode();
+        GlobalPotentialSchedulingPolicy.forVariant(gpopsVariant); // Validate before creating any output.
+        if(workloadCacheDirectory != null) WORKLOAD_DIR=workloadCacheDirectory;
+        RunProtocol.lock(OUTPUT_DIR, outputIdentity(), resumeExisting);
+        Files.createDirectories(WORKLOAD_DIR);//创建输入目录
+        List<List<String>> rows = new ArrayList<List<String>>();//用来保存结果表
+        Set<String> completedKeys = new HashSet<String>();
+        if (resumeExisting) loadExistingRows(rows, completedKeys);
+        writeSummary(rows.size(), false);//记录当前完成数量；整轮完成后再更新状态。
+        int total = seeds.length * scales.length * methods.length;//实验次数
+        //循环取出本轮数量scale
+        for (long seed : seeds)
+        	for (int scale : scales) {
+        		Path input = ensureWorkload(scale, seed);//生成一份输入工作流
+        		for (String method : methods) {
+                if (completedKeys.contains(runKey(templateLabel, scale, seed, method))) {
+                    validateResumedInput(rows,scale,seed,method,input);
+                    continue;
+                }
+                System.out.println("Run " + (rows.size()+1) + "/" + total + " seed=" + seed + " scale=" + scale + " " + method);
+                rows.add(runMethod(scale, seed, input, method));
+                //每完成一次算法运行，就立即更新 CSV 和 JSON
+                writeLongCsv(rows);
+                writeSummary(rows.size(), rows.size() == total);
+            }
+        }
+        writeLongCsv(rows);
+        writeSummary(rows.size(), true);
+        System.out.println("Completed: " + OUTPUT_DIR.resolve("algorithm44_long.csv"));
+    }
+    
+    //把参数交给其他代码
 	private static void applyExperimentParameters()
 	{
 		StaticfinalTags.arrivalLamda = arrivalLambda;
@@ -165,39 +149,67 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		StaticfinalTags.standardDeviation = executionVarianceAlpha;
 		StaticfinalTags.VarDeviation = VAR_DEVIATION;
 	}
+	
+	//生成并保存一组工作流输入
 
 	private static Path ensureWorkload(int scale, long runSeed) throws Exception
 	{
-		Path workloadPath = WORKLOAD_DIR.resolve("rmws-scale-" + sanitizeFileLabel(templateLabel)
+		Path workloadPath = WORKLOAD_DIR.resolve("unified-" + configurationFingerprint().substring(0,16) + "-" + sanitizeFileLabel(templateLabel)
 				+ "-" + scale + "-seed" + runSeed + ".dat");
-		if(Files.exists(workloadPath))
-		{
-			return workloadPath;
+		Files.createDirectories(WORKLOAD_DIR);
+		Path lockPath=workloadPath.resolveSibling(workloadPath.getFileName()+".lock");
+		Path seal=workloadPath.resolveSibling(workloadPath.getFileName()+".sha256");
+		try(java.nio.channels.FileChannel channel=java.nio.channels.FileChannel.open(lockPath,
+				java.nio.file.StandardOpenOption.CREATE,java.nio.file.StandardOpenOption.WRITE);
+				java.nio.channels.FileLock lock=channel.lock()) {
+			if(Files.exists(workloadPath) && Files.exists(seal)) {
+				RunProtocol.sealInput(workloadPath);return workloadPath;
+			}
+			Path temporary=Files.createTempFile(WORKLOAD_DIR,workloadPath.getFileName()+"-",".tmp");
+			try {
+				List<TempWorkflow> templates=readMixedTemplates();
+				List<Workflow> workflows=generateWorkload(templates,scale,runSeed*1000003L+scale);
+				WorkflowDatasetIO.writeWorkflows(temporary,workflows);
+				String regenerated=WorkloadFingerprint.fromFile(temporary);
+				if(Files.exists(workloadPath)) {
+					// Crash after atomic publication but before seal: recover only exact deterministic input.
+					if(!regenerated.equals(WorkloadFingerprint.fromFile(workloadPath)))
+						throw new IOException("Unsealed workload differs from deterministic source; preserved for inspection: "+workloadPath);
+				} else {
+					if(Files.exists(seal) && !JsonSupport.readString(seal).trim().equals(regenerated))
+						throw new IOException("Regenerated input differs from retained workload seal");
+					try {Files.move(temporary,workloadPath,java.nio.file.StandardCopyOption.ATOMIC_MOVE);}
+					catch(java.nio.file.AtomicMoveNotSupportedException e) {Files.move(temporary,workloadPath);}
+				}
+				RunProtocol.sealInput(workloadPath);return workloadPath;
+			} finally {Files.deleteIfExists(temporary);}
 		}
-		List<TempWorkflow> templates = readMixedTemplates();
-		List<Workflow> workflows = generateWorkload(templates, scale, runSeed * 1000003L + scale);
-		WorkflowDatasetIO.writeWorkflows(workloadPath, workflows);
-		return workloadPath;
 	}
 
-	private static void parseArgs(String[] args)
+	private static void parseArgs(String[] args)//args 是运行时传进来的字符串数组
 	{
 		for(String arg: args)
 		{
+			//判断字符串是否以 "--seed=" 开头
 			if(arg.startsWith("--seed="))
 			{
-				seeds = new long[] {Long.parseLong(arg.substring("--seed=".length()))};
+				//length()：计算前缀有多少个字符
+				//substring()：从下标length开始，取到字符串末尾
+				seeds = new long[] {Long.parseLong(arg.substring("--seed=".length()))};//去掉前缀，取剩下的内容，字符串转成long数字，最后装进数组
 			}
+			//判断字符串是否以 "--seeds=" 开头
 			else if(arg.startsWith("--seeds="))
 			{
-				String[] parts = arg.substring("--seeds=".length()).split(",");
-				long[] parsedSeeds = new long[parts.length];
+				String[] parts = arg.substring("--seeds=".length()).split(",");//先取等号后的内容，再拆分
+				long[] parsedSeeds = new long[parts.length];//创建同样长度的数字数组
 				for(int index = 0; index < parts.length; index++)
 				{
-					parsedSeeds[index] = Long.parseLong(parts[index].trim());
+					//trim()：去掉字符串开头和结尾的空格等空白字符，保留中间的空格。
+					parsedSeeds[index] = Long.parseLong(parts[index].trim());//逐个转换，并去掉前后空格
 				}
 				seeds = parsedSeeds;
 			}
+			//--scales=处理方式相同
 			else if(arg.startsWith("--scales="))
 			{
 				String[] parts = arg.substring("--scales=".length()).split(",");
@@ -208,14 +220,15 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				}
 				scales = parsedScales;
 			}
+			//输出目录
 			else if(arg.startsWith("--output-suffix="))
 			{
 				String suffix = arg.substring("--output-suffix=".length()).trim();
 				if(!suffix.isEmpty())
 				{
 					OUTPUT_DIR = Paths.get("experiment-results",
-							"algorithm44-paper-scale-mixed-main-" + suffix);
-					WORKLOAD_DIR = OUTPUT_DIR.resolve("workloads");
+							"algorithm44-paper-scale-mixed-main-" + suffix);//结果路径
+					WORKLOAD_DIR = OUTPUT_DIR.resolve("workloads");//输入负载的保存目录
 				}
 			}
 			else if(arg.startsWith("--output-dir="))
@@ -223,6 +236,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				OUTPUT_DIR = Paths.get(arg.substring("--output-dir=".length()));
 				WORKLOAD_DIR = OUTPUT_DIR.resolve("workloads");
 			}
+			//指定原始模板目录
 			else if(arg.startsWith("--xml-dir="))
 			{
 				XML_DIR = Paths.get(arg.substring("--xml-dir=".length()));
@@ -231,6 +245,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			{
 				XML_DIR = Paths.get(arg.substring("--workload-template=".length()));
 			}
+			//指定模板类别
 			else if(arg.startsWith("--template-filter="))
 			{
 				applyTemplateFilter(arg.substring("--template-filter=".length()).trim());
@@ -239,22 +254,26 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			{
 				applyTemplateFilter(arg.substring("--template-family=".length()).trim());
 			}
+			//直接指定使用哪些模板文件
 			else if(arg.startsWith("--xml-list="))
 			{
 				applyXmlList(arg.substring("--xml-list=".length()).trim());
 			}
+			//指定运行哪些算法
 			else if(arg.startsWith("--methods="))
 			{
 				String[] parts = arg.substring("--methods=".length()).split(",");
 				String[] parsedMethods = new String[parts.length];
 				for(int index = 0; index < parts.length; index++)
 				{
-					parsedMethods[index] = canonicalMethod(parts[index].trim());
+					parsedMethods[index] = canonicalMethod(parts[index].trim());//把名称转换为项目内部的统一标签
 				}
 				methods = parsedMethods;
 			}
+			//修改实验环境参数
 			else if(arg.startsWith("--arrival-lambda="))
 			{
+				//Double.parseDouble()：把文本转换成数字
 				arrivalLambda = Double.parseDouble(arg.substring("--arrival-lambda=".length()));
 			}
 			else if(arg.startsWith("--deadline-factor="))
@@ -269,6 +288,13 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			{
 				transferVarianceBeta = Double.parseDouble(arg.substring("--transfer-variance=".length()));
 			}
+			//恢复已完成的主实验记录
+			else if(arg.startsWith("--gpops-variant=")) {
+				gpopsVariant=arg.substring("--gpops-variant=".length());
+			}
+			else if(arg.startsWith("--workload-dir=")) {
+				workloadCacheDirectory=Paths.get(arg.substring("--workload-dir=".length()));
+			}
 			else if("--resume".equals(arg))
 			{
 				resumeExisting = true;
@@ -280,27 +306,230 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 	}
 
+    /** 保留原有三种主算法，并加入 String-parallel；未知名称立即报错。 */
+	//把不同写法统一成内部算法标签
+    static String canonicalMethod(String method) {
+        String key=method.trim().toLowerCase(Locale.ROOT).replace('_','-');
+        if(key.equals("nosf") || key.equals("nosf-original"))return "nosf";
+        if(key.equals("rmws-published") || key.equals("rmws-original"))return "rmws-published";
+        if(key.equals("rmws") || key.equals("rmws-weighted") || key.equals("rmws-style") || key.equals("rmws-style-source-compatible") || key.equals("rmws-weighted-legacy") || key.equals("rmws-old"))return "rmws";
+        if(key.equals("gpops") || key.equals("global-potential-42a-pareto-v1"))return "gpops";
+        if(key.equals("smwdsa") || key.equals("string-parallel") || key.equals("string-parallel-scheduling"))return "smwdsa";
+        throw new IllegalArgumentException("Supported methods: nosf, rmws, gpops, smwdsa; received "+method);
+    }
+    
+    //让某一个算法运行这份输入
+	private static List<String> runMethod(int scale, long runSeed, Path workloadPath, String methodKey) throws Exception
+	{
+		return runMethod(scale, runSeed, workloadPath, methodKey, null);
+	}
+
+	private static List<String> runMethod(int scale, long runSeed, Path workloadPath, String methodKey,
+			SensitivityResultConsumer consumer) throws Exception
+	{
+		// 每种算法重新读取同一份负载，分别维护自己的运行状态
+		List<Workflow> workflows = WorkflowDatasetIO.readWorkflows(workloadPath);
+		if(workflows.size()!=scale)throw new IOException("Workload count differs from requested scale: "+workflows.size()+" != "+scale);
+		resetRuntimeValues(scale);
+		String variant="gpops".equals(methodKey)?gpopsVariant:"default";
+		String decisionTraceIdentity="scale"+scale+"-seed"+runSeed+"-"+methodKey+"-"+variant+"-attempt"+System.nanoTime();
+		RunDiagnostics.reset(decisionTraceIdentity);
+		GlobalPotentialSchedulingPolicy gpopsPolicy=null;
+		// 墙钟计时从这里开始，覆盖控制器创建和仿真运行；负载读取、结果文件写出不在此区间。
+		long start = System.nanoTime();
+		//算法调度
+		if("nosf".equals(methodKey))
+		{
+			// 默认构造器会选用 NosfBaselinePolicy，运行 NOSF 的任务顺序和资源选择规则。
+			PolicyEnabledNosfAlgorithms algorithm = new PolicyEnabledNosfAlgorithms();
+			// submit 只提交待运行工作流；下一句才进入在线事件循环。
+			algorithm.submitWorkflowList(workflows);
+			algorithm.ScheduleWorkflow_By_NOSF();
+		}
+		
+		else if("rmws".equals(methodKey)) {
+            PolicyEnabledNosfAlgorithms algorithm=new PolicyEnabledNosfAlgorithms(new NoOpSchedulingTraceRecorder(),null,new RmwsStyleSchedulingPolicy());
+            algorithm.submitWorkflowList(workflows);algorithm.ScheduleWorkflow_By_NOSF();
+        }
+        else if("rmws-published".equals(methodKey))
+		{
+			PolicyEnabledNosfAlgorithms algorithm = new PolicyEnabledNosfAlgorithms(
+					new NoOpSchedulingTraceRecorder(), null, new RmwsSchedulingPolicy(runSeed, transferVarianceBeta));
+			algorithm.submitWorkflowList(workflows);
+			algorithm.ScheduleWorkflow_By_NOSF();
+		}
+		
+		// TODO [新算法接入] 04 新算法执行分支：创建调度器、提交同一份工作流、执行调度。
+		else if("smwdsa".equals(methodKey))
+		{
+			String_parallel_scheduling algorithm = new String_parallel_scheduling();
+			algorithm.submitWorkflowList(workflows);
+			algorithm.ScheduleWorkflow_By_String_parallel(null);
+		}
+		else if("gpops".equals(methodKey))
+		{
+			// 由实验标签指定 GPOPS 的模式、组件权重和流程版本
+			//创建 GPOPS 策略对象 policy： 主实验固定为 PARETO_V1 + 完整组件权重。
+			GlobalPotentialSchedulingPolicy policy = GlobalPotentialSchedulingPolicy.forVariant(gpopsVariant);
+			gpopsPolicy=policy;
+			// 将 GPOPS 策略交给调度驱动，负责每轮选任务和选资源。
+			// hierarchicalPolicy.selectTask/selectResource 会进入 GlobalPotentialSchedulingPolicy。
+			// GPOPS 内部用 NosfBaselinePolicy 构造参考，再执行自己的准入与评分规则。
+			PolicyEnabledNosfAlgorithms algorithm =
+					new PolicyEnabledNosfAlgorithms(new NoOpSchedulingTraceRecorder(), null, policy);
+			// 先提交工作流，再进入“到达、调度、完成反馈”的事件循环
+			algorithm.submitWorkflowList(workflows);
+			// 此方法名称保留 NOSF；实际决策策略已由上面的 policy 确定为 GPOPS。
+			algorithm.ScheduleWorkflow_By_NOSF();
+		}
+		else
+		{
+			throw new IllegalArgumentException("Unknown method: " + methodKey);
+		}
+		// 将本轮最终成本、违约和运行时间整理成 CSV 行，交回 main 加入结果列表。
+		long runtimeNanos = System.nanoTime() - start;
+		Map<String,Object> metrics=UnifiedRunMetrics.publish(workflows);
+		Map<String,Object> diagnostics=RunDiagnostics.summary();
+		RunDiagnostics.close();
+		if(RunDiagnostics.decisionCount()!=((Number)metrics.get("totalTaskCount")).intValue())
+			throw new IllegalStateException("Missing real decision diagnostics: "+methodKey);
+		List<String> values = resultValues(templateLabel, scale, runSeed, workloadPath, methodKey,
+				variant, metrics, diagnostics, runtimeNanos, gpopsPolicy, decisionTraceIdentity);
+		if(consumer != null)
+		{
+			// 敏感性表沿用原始精度，不从格式化后的 CSV 字符串反算指标。
+			String[] keys={"totalRentalCost","resourceUtilization","positiveTimeViolationRatio",
+				"timeViolationSignedRatio","countViolationRatio","successRatePercent"};
+			double[] six=new double[6];
+			for(int i=0;i<6;i++)six[i]=((Number)metrics.get(keys[i])).doubleValue();
+			consumer.accept(methodKey,six);
+		}
+		return values;
+	}
+
+    // TODO [新算法接入] 05 输出兼容：沿用提供的原版 20 列表头，新算法共用同一格式。
+    private static final List<String> COLUMNS = Arrays.asList(
+        "family", "scale", "seed", "workloadPath", "methodKey", "metricSet", "workflowCount",
+        "totalTaskCount", "finishedTaskCount", "totalRentalCost", "resourceUtilization", "timeViolationSignedRatio",
+        "deadlineDeviationSignedRatio", "positiveTimeViolationRatio", "countViolationRatio", "successRatePercent",
+        "usedVmCount", "schedulingTimeTotalMs", "schedulingTimePerTaskMs", "runtimeMs",
+        "variantKey", "inputSha256", "sourceSha256", "protocolFingerprint", "experimentProtocolSha256",
+        "recordPath", "recordSha256", "decisionCount", "decisionMeanMs", "decisionP95Ms", "decisionP99Ms",
+        "decisionMaxMs", "decisionNanos", "preprocessingNanos", "maxReadyCount", "maxVmOptions", "maxFilteredOptions",
+        "firstPeriodCost", "extensionCost", "billedPeriods", "meanVmPrice", "runMode", "jobId");
+
+    /** 从实际终态计算统一指标，不对算法排名或做显著性判断。 */
+    //把一次运行的结果整理成一行
+    // TODO [新算法接入] 06 输出兼容：各算法统一计算指标，新算法不另建一套结果字段。
+    private static List<String> resultValues(String family, int scale, long seed, Path workloadPath,
+            String methodKey, String variant, Map<String,Object> metrics, Map<String,Object> diagnostics,
+            long runtimeNanos, GlobalPotentialSchedulingPolicy policy,String traceIdentity) throws IOException {
+        double scheduleMs=((Number)diagnostics.get("scheduleNanos")).doubleValue()/1e6;
+        int totalTasks=((Number)metrics.get("totalTaskCount")).intValue();
+        Map<String,Object> row=new LinkedHashMap<String,Object>();
+        row.put("family",family);row.put("scale",scale);row.put("seed",seed);
+        row.put("workloadPath",workloadPath.toAbsolutePath().toString());row.put("methodKey",methodKey);row.put("metricSet",METRIC_SET);
+        row.putAll(metrics);row.put("schedulingTimeTotalMs",scheduleMs);
+        row.put("schedulingTimePerTaskMs",totalTasks==0?0:scheduleMs/totalTasks);row.put("runtimeMs",runtimeNanos/1e6);
+        row.put("variantKey",variant);row.put("inputSha256",RunProtocol.sealInput(workloadPath));
+        row.put("runMode",System.getProperty("gpops.runMode","standard"));
+        row.put("jobId",System.getProperty("gpops.jobId","development"));
+        row.put("sourceSha256",RunProtocol.sourceHash());row.put("protocolFingerprint",configurationFingerprint());
+        row.put("experimentProtocolSha256",System.getProperty("gpops.experimentProtocolSha256","development"));
+        row.put("recordPath","records/"+family+"-"+scale+"-seed"+seed+"-"+methodKey+"-"+variant+".json");
+        row.put("recordSha256","");
+        row.put("decisionCount",diagnostics.get("decisionCount"));row.put("decisionMeanMs",diagnostics.get("meanMs"));
+        row.put("decisionP95Ms",diagnostics.get("p95Ms"));row.put("decisionP99Ms",diagnostics.get("p99Ms"));
+        row.put("decisionMaxMs",diagnostics.get("maxMs"));
+        for(String key:new String[]{"decisionNanos","preprocessingNanos","maxReadyCount","maxVmOptions","maxFilteredOptions"})row.put(key,diagnostics.get(key));
+        List<String> values=new ArrayList<String>();
+        for(String column:COLUMNS) {
+            Object value=row.get(column);
+            if(value==null)throw new IllegalStateException("Missing result column "+column);
+            if(value instanceof Double && !Double.isFinite((Double)value))throw new IllegalStateException("Nonfinite result "+column);
+            values.add(String.valueOf(value));
+        }
+        Map<String,Object> record=new LinkedHashMap<String,Object>();
+        record.put("schema","unified-run-v3");record.put("status","complete");
+        for(String key:new String[]{"family","scale","seed","methodKey","variantKey","inputSha256","sourceSha256","protocolFingerprint","experimentProtocolSha256","runMode","jobId"})record.put(key,row.get(key));
+        record.put("runtimeEnvironment",runtimeEnvironment());
+        record.put("parameters",environmentParameters());record.put("templates",templateIdentities());
+        record.put("metrics",metrics);record.put("diagnostics",diagnostics);record.put("runtimeNanos",runtimeNanos);
+        record.put("decisionTraceIdentity",traceIdentity);record.put("profileDirectory",System.getProperty("gpops.profileDir",""));
+        record.put("gpopsAudit",policy==null?null:policyAudit(policy,false));
+        record.put("opportunityMechanism",policy==null?null:policyAudit(policy,true));
+        record.put("csvColumns",COLUMNS);record.put("csvValues",new ArrayList<String>(values));
+        Path recordPath=OUTPUT_DIR.resolve(String.valueOf(row.get("recordPath")));
+        RunProtocol.writeAtomic(recordPath,JsonSupport.toJson(record)+"\n");
+        values.set(COLUMNS.indexOf("recordSha256"),WorkloadFingerprint.fromFile(recordPath));
+        return values;
+    }
+
+    private static Object policyAudit(GlobalPotentialSchedulingPolicy policy,boolean mechanism) {
+        try { return policy.getClass().getMethod(mechanism?"mechanismSummary":"auditSummary").invoke(policy); }
+        catch(ReflectiveOperationException e) { throw new IllegalStateException("GPOPS diagnostics interface is not integrated",e); }
+    }
+    //把已完成的所有结果行写成 CSV 表格
+    // TODO [新算法接入] 07 输出兼容：恢复原版 algorithm44_long.csv 的保存格式。
+    private static void writeLongCsv(List<List<String>> rows) throws IOException {
+    	//创建文件写入器
+        Path target=OUTPUT_DIR.resolve("algorithm44_long.csv");
+        Path temporary=Files.createTempFile(OUTPUT_DIR,"results-",".tmp");
+        try (BufferedWriter writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
+            writeCsvLine(writer, COLUMNS);//先写表头
+            for (List<String> row : rows) 
+            	writeCsvLine(writer, row);//再逐行写数据
+        }
+        try {Files.move(temporary,target,java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+        catch(java.nio.file.AtomicMoveNotSupportedException e) {Files.move(temporary,target,java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+    }
+    /** 参数随每批结果落盘；宿主机环境及源码/输入哈希由 Python 入口补齐。 */
+    //把实验参数和完成进度写成 JSON
+    // TODO [新算法接入] 08 输出兼容：恢复原版 algorithm44_summary.json 的字段。
+    private static void writeSummary(int count, boolean complete) throws IOException {
+        Map<String,Object> s = new LinkedHashMap<String,Object>();
+        s.put("status", complete ? "complete" : "partial"); s.put("methodRows", count);
+        s.put("family", templateLabel); s.put("templateFiles", Arrays.asList(xmlFiles));
+        s.put("methods", Arrays.asList(methods)); s.put("scales", scaleList()); s.put("seeds", seedList());
+        s.put("arrivalLambda", arrivalLambda); s.put("deadlineFactorGamma", deadlineFactor);
+        s.put("executionVarianceAlpha", executionVarianceAlpha); s.put("transferVarianceBeta", transferVarianceBeta);
+        s.put("varDeviation", VAR_DEVIATION); s.put("metricSet", METRIC_SET); s.put("schema", "unified-run-v3");
+        s.put("gpopsVariant",gpopsVariant);s.put("sourceSha256",RunProtocol.sourceHash());
+        s.put("runMode",System.getProperty("gpops.runMode","standard"));
+        s.put("jobId",System.getProperty("gpops.jobId","development"));
+        s.put("experimentProtocolSha256",System.getProperty("gpops.experimentProtocolSha256","development"));
+        s.put("rmwsPublishedProtocol", rmwsProtocol());
+        s.put("rmwsImplementation","existing-fixed-weight-adaptation");
+        s.put("protocolFingerprint",configurationFingerprint());
+        RunProtocol.writeAtomic(OUTPUT_DIR.resolve("algorithm44_summary.json"),JsonSupport.toJson(s)+"\n");
+    }
+    //决定允许从哪些模板里抽取
+    //根据一个类别名称选择模板
 	private static void applyTemplateFilter(String filter)
 	{
-		String normalized = filter.toLowerCase(Locale.ROOT).replace('_', '-');
+		String normalized = filter.toLowerCase(Locale.ROOT).replace('_', '-');//统一输入格式
+		//空字符串、mixed、all：使用全部模板
 		if(normalized.isEmpty() || "mixed".equals(normalized) || "all".equals(normalized))
 		{
 			templateLabel = "mixed";
 			xmlFiles = MIXED_XML_FILES;
 			return;
 		}
+		//small-medium、medium、non-large：排除大模板
 		if("small-medium".equals(normalized) || "medium".equals(normalized) || "non-large".equals(normalized))
 		{
 			templateLabel = "small-medium";
-			xmlFiles = filterXmlFiles(false, null);
+			xmlFiles = filterXmlFiles(false, null);//(选择非大模板，不限制工作流家族)
 			return;
 		}
+		//large、large-only：只选大模板
 		if("large".equals(normalized) || "large-only".equals(normalized))
 		{
 			templateLabel = "large";
 			xmlFiles = filterXmlFiles(true, null);
 			return;
 		}
+		//其他名称：尝试按工作流家族筛选
 		String family = canonicalFamilyLabel(normalized);
 		if(family != null)
 		{
@@ -310,7 +539,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		throw new IllegalArgumentException("Unknown template filter: " + filter);
 	}
-
+	//不按类别筛选，直接指定文件
 	private static void applyXmlList(String rawList)
 	{
 		if(rawList.isEmpty())
@@ -319,6 +548,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		String[] parts = rawList.split(",");
 		List<String> selected = new ArrayList<String>();
+		//遍历每一项并去掉前后空格
 		for(String part: parts)
 		{
 			String value = part.trim();
@@ -326,6 +556,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			{
 				continue;
 			}
+			//没有.xml 后缀就补上
 			selected.add(value.endsWith(".xml") ? value : value + ".xml");
 		}
 		if(selected.isEmpty())
@@ -336,7 +567,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		templateLabel = "custom-" + sanitizeFileLabel(selected.get(0).replace(".xml", ""))
 				+ "-n" + selected.size();
 	}
-
+	//把家族名称统一成标准名称
 	private static String canonicalFamilyLabel(String normalized)
 	{
 		if("cybershake".equals(normalized) || "cyber-shake".equals(normalized))
@@ -361,17 +592,19 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return null;
 	}
-
+	//真正执行文件筛选
 	private static String[] filterXmlFiles(boolean largeOnly, String family)
 	{
 		List<String> selected = new ArrayList<String>();
 		for(String xmlFile: MIXED_XML_FILES)
 		{
 			String lower = xmlFile.toLowerCase(Locale.ROOT);
+			//如果指定了家族，就检查文件名前缀
 			if(family != null && !lower.startsWith(family.toLowerCase(Locale.ROOT)))
 			{
 				continue;
 			}
+			//判断这个文件是不是大模板
 			boolean isLarge = lower.contains("_997.") || lower.contains("_1000.");
 			if(largeOnly != isLarge && family == null)
 			{
@@ -386,318 +619,11 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return selected.toArray(new String[selected.size()]);
 	}
-
+	//把标签整理成适合文件名的格式：：转小写、把连续的非英文字母、非数字字符替换为一个 -、去掉开头或结尾的 -
 	private static String sanitizeFileLabel(String value)
 	{
 		return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-|-$", "");
 	}
-
-	private static String canonicalMethod(String method)
-	{
-		String normalized = method.toLowerCase(Locale.ROOT).replace('_', '-');
-		if("nosf".equals(normalized) || "nosf-original".equals(normalized))
-		{
-			return "nosf-original";
-		}
-		if("rosa".equals(normalized) || "rosa-original".equals(normalized))
-		{
-			return "rosa-original";
-		}
-		if("ic-pcpd2".equals(normalized) || "icpcpd2".equals(normalized)
-				|| "ic-pcpd2-original".equals(normalized))
-		{
-			return "ic-pcpd2-original";
-		}
-		if("rmws".equals(normalized) || "rmws-style".equals(normalized)
-				|| "rmws-style-source-compatible".equals(normalized))
-		{
-			return "rmws-style-source-compatible";
-		}
-		if("gpops".equals(normalized) || "42a".equals(normalized) || "42a-v2".equals(normalized)
-				|| "global-potential-42a-pareto-v1".equals(normalized))
-		{
-			return "global-potential-42a-pareto-v1";
-		}
-		if("gpops-v2-no-reuse".equals(normalized) || "42b-no-reuse".equals(normalized)
-				|| "global-potential-42b-no-paid-residual-reuse".equals(normalized))
-		{
-			return "global-potential-42b-no-paid-residual-reuse";
-		}
-		if("gpops-v2-low-reuse".equals(normalized) || "42b-low-reuse".equals(normalized)
-				|| "global-potential-42b-low-paid-residual-reuse".equals(normalized))
-		{
-			return "global-potential-42b-low-paid-residual-reuse";
-		}
-		if("gpops-v2-conditional-reuse".equals(normalized) || "42b-conditional-reuse".equals(normalized)
-				|| "global-potential-42b-conditional-paid-residual-reuse".equals(normalized))
-		{
-			return "global-potential-42b-conditional-paid-residual-reuse";
-		}
-		if("gpops-strict".equals(normalized) || "global-potential-strict".equals(normalized))
-		{
-			return "global-potential-strict";
-		}
-		if("gpops-without-committed-cost".equals(normalized)
-				|| "global-potential-without-committed-cost".equals(normalized))
-		{
-			return "global-potential-without-committed-cost";
-		}
-		if("gpops-without-positive-risk".equals(normalized)
-				|| "global-potential-without-positive-risk".equals(normalized))
-		{
-			return "global-potential-without-positive-risk";
-		}
-		if("gpops-without-successor-critical-path".equals(normalized)
-				|| "global-potential-without-successor-critical-path".equals(normalized))
-		{
-			return "global-potential-without-successor-critical-path";
-		}
-		if("gpops-without-resource-opportunity-cost".equals(normalized)
-				|| "global-potential-without-resource-opportunity-cost".equals(normalized))
-		{
-			return "global-potential-without-resource-opportunity-cost";
-		}
-		if("gpops-without-paid-residual-reuse".equals(normalized)
-				|| "global-potential-without-paid-residual-reuse".equals(normalized))
-		{
-			return "global-potential-without-paid-residual-reuse";
-		}
-		return method;
-	}
-
-	private static void loadExistingRows(List<ResultRow> rows, Set<String> completedKeys) throws IOException
-	{
-		Path csvPath = OUTPUT_DIR.resolve("algorithm44_long.csv");
-		if(!Files.exists(csvPath))
-		{
-			return;
-		}
-		List<String> lines = Files.readAllLines(csvPath, StandardCharsets.UTF_8);
-		if(lines.size() <= 1)
-		{
-			return;
-		}
-		Map<String, Integer> header = csvHeader(lines.get(0));
-		for(int index = 1; index < lines.size(); index++)
-		{
-			String line = lines.get(index);
-			if(line.trim().isEmpty())
-			{
-				continue;
-			}
-			String[] values = line.split(",", -1);
-			int scale = parseInt(values, header, "scale");
-			long seed = parseLong(values, header, "seed");
-			String methodKey = value(values, header, "methodKey");
-			String family = value(values, header, "family");
-			ResultRow row = new ResultRow(family.isEmpty() ? "mixed" : family, scale, seed,
-					Paths.get(value(values, header, "workloadPath")),
-					methodKey, parseInt(values, header, "workflowCount"),
-					parseInt(values, header, "totalTaskCount"), parseInt(values, header, "finishedTaskCount"),
-					parseInt(values, header, "usedVmCount"), parseDouble(values, header, "totalRentalCost"),
-					parseDouble(values, header, "resourceUtilization"),
-					parseDouble(values, header, "timeViolationSignedRatio"),
-					parseDouble(values, header, "deadlineDeviationSignedRatio"),
-					parseDouble(values, header, "positiveTimeViolationRatio"),
-					parseDouble(values, header, "countViolationRatio"),
-					parseDouble(values, header, "successRatePercent"),
-					parseLong(values, header, "schedulingTimeTotalMs"),
-					parseLong(values, header, "runtimeMs"),
-					parseDouble(values, header, "correctedProxyReward"),
-					parseInt(values, header, "actionChangeCount"),
-					parseInt(values, header, "trueCostIncreaseAcceptedCount"),
-					parseDouble(values, header, "avgCandidateCount"),
-					parseInt(values, header, "maxCandidateCount"),
-					parseDouble(values, header, "avgFullCandidateCount"),
-					parseInt(values, header, "maxFullCandidateCount"),
-					parseInt(values, header, "prunedCandidateCount"),
-					parseInt(values, header, "dominatedCandidatePrunedCount"));
-			rows.add(row);
-			completedKeys.add(runKey(family.isEmpty() ? "mixed" : family, scale, seed, methodKey));
-		}
-	}
-
-	private static void loadExistingBlockers(List<BlockerRow> blockers, Set<String> completedKeys) throws IOException
-	{
-		Path csvPath = OUTPUT_DIR.resolve("algorithm44_runtime_blockers.csv");
-		if(!Files.exists(csvPath))
-		{
-			return;
-		}
-		List<String> lines = Files.readAllLines(csvPath, StandardCharsets.UTF_8);
-		if(lines.size() <= 1)
-		{
-			return;
-		}
-		Map<String, Integer> header = csvHeader(lines.get(0));
-		for(int index = 1; index < lines.size(); index++)
-		{
-			String line = lines.get(index);
-			if(line.trim().isEmpty())
-			{
-				continue;
-			}
-			String[] values = line.split(",", -1);
-			int scale = parseInt(values, header, "scale");
-			long seed = parseLong(values, header, "seed");
-			String methodKey = value(values, header, "methodKey");
-			String family = value(values, header, "family");
-			blockers.add(new BlockerRow(family.isEmpty() ? "mixed" : family, scale, seed,
-					Paths.get(value(values, header, "workloadPath")),
-					methodKey, value(values, header, "validationStatus"),
-					value(values, header, "blockerReason")));
-			completedKeys.add(runKey(family.isEmpty() ? "mixed" : family, scale, seed, methodKey));
-		}
-	}
-
-	private static Map<String, Integer> csvHeader(String line)
-	{
-		String[] values = line.split(",", -1);
-		Map<String, Integer> header = new LinkedHashMap<String, Integer>();
-		for(int index = 0; index < values.length; index++)
-		{
-			header.put(values[index], Integer.valueOf(index));
-		}
-		return header;
-	}
-
-	private static String value(String[] values, Map<String, Integer> header, String name)
-	{
-		Integer index = header.get(name);
-		if(index == null || index.intValue() < 0 || index.intValue() >= values.length)
-		{
-			return "";
-		}
-		return values[index.intValue()];
-	}
-
-	private static int parseInt(String[] values, Map<String, Integer> header, String name)
-	{
-		String raw = value(values, header, name);
-		return raw.isEmpty() ? 0 : Integer.parseInt(raw);
-	}
-
-	private static long parseLong(String[] values, Map<String, Integer> header, String name)
-	{
-		String raw = value(values, header, name);
-		return raw.isEmpty() ? 0L : Long.parseLong(raw);
-	}
-
-	private static double parseDouble(String[] values, Map<String, Integer> header, String name)
-	{
-		String raw = value(values, header, name);
-		return raw.isEmpty() ? 0.0 : Double.parseDouble(raw);
-	}
-
-	private static String runKey(String family, int scale, long seed, String methodKey)
-	{
-		return family + "|" + seed + "|" + scale + "|" + methodKey;
-	}
-
-	private static ResultRow runMethod(int scale, long runSeed, Path workloadPath, String methodKey) throws Exception
-	{
-		List<Workflow> workflows = WorkflowDatasetIO.readWorkflows(workloadPath);
-		resetRuntimeValues(scale);
-		long start = System.currentTimeMillis();
-		GlobalPotentialSchedulingPolicy.Audit globalPotentialAudit = null;
-		if("nosf-original".equals(methodKey))
-		{
-			PolicyEnabledNosfAlgorithms algorithm = new PolicyEnabledNosfAlgorithms();
-			algorithm.submitWorkflowList(workflows);
-			algorithm.ScheduleWorkflow_By_NOSF();
-		}
-		else if("rosa-original".equals(methodKey))
-		{
-			ROSA_Algorithms algorithm = new ROSA_Algorithms();
-			algorithm.submitWorkflowList(workflows);
-			algorithm.ScheduleWorkflow_By_ROSA();
-		}
-		else if("ic-pcpd2-original".equals(methodKey))
-		{
-			IC_PCPD2_Algorithms algorithm = new IC_PCPD2_Algorithms();
-			algorithm.submitWorkflowList(workflows);
-			algorithm.ScheduleWorkflow_By_IC_PCPD2();
-		}
-		else if("rmws-style-source-compatible".equals(methodKey))
-		{
-			PolicyEnabledNosfAlgorithms algorithm = new PolicyEnabledNosfAlgorithms(new NoOpSchedulingTraceRecorder(), null,
-					new RmwsStyleSchedulingPolicy());
-			algorithm.submitWorkflowList(workflows);
-			algorithm.ScheduleWorkflow_By_NOSF();
-		}
-		else if(isGlobalPotentialMethod(methodKey))
-		{
-			GlobalPotentialSchedulingPolicy policy =
-					new GlobalPotentialSchedulingPolicy(globalPotentialMode(methodKey),
-							globalPotentialWeights(methodKey));
-			PolicyEnabledNosfAlgorithms algorithm =
-					new PolicyEnabledNosfAlgorithms(new NoOpSchedulingTraceRecorder(), null, policy);
-			algorithm.submitWorkflowList(workflows);
-			algorithm.ScheduleWorkflow_By_NOSF();
-			globalPotentialAudit = policy.snapshotAudit();
-		}
-		else
-		{
-			throw new IllegalArgumentException("Unknown method: " + methodKey);
-		}
-		return ResultRow.from(templateLabel, scale, runSeed, workloadPath, methodKey, workflows,
-				System.currentTimeMillis() - start, globalPotentialAudit);
-	}
-
-	private static boolean isGlobalPotentialMethod(String methodKey)
-	{
-		return "global-potential-42a-pareto-v1".equals(methodKey)
-				|| methodKey.startsWith("global-potential-42b-")
-				|| "global-potential-strict".equals(methodKey)
-				|| methodKey.startsWith("global-potential-without-");
-	}
-
-	private static GlobalPotentialSchedulingPolicy.Mode globalPotentialMode(String methodKey)
-	{
-		if("global-potential-strict".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.Mode.STRICT;
-		}
-		return GlobalPotentialSchedulingPolicy.Mode.PARETO_V1;
-	}
-
-	private static GlobalPotentialSchedulingPolicy.ComponentWeights globalPotentialWeights(String methodKey)
-	{
-		if("global-potential-without-committed-cost".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutCommittedCost();
-		}
-		if("global-potential-without-positive-risk".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutPositiveRisk();
-		}
-		if("global-potential-without-successor-critical-path".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutSuccessorCriticalPath();
-		}
-		if("global-potential-without-resource-opportunity-cost".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutResourceOpportunityCost();
-		}
-		if("global-potential-without-paid-residual-reuse".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutPaidResidualReuse();
-		}
-		if("global-potential-42b-no-paid-residual-reuse".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.withoutPaidResidualReuse();
-		}
-		if("global-potential-42b-low-paid-residual-reuse".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.lowPaidResidualReuse();
-		}
-		if("global-potential-42b-conditional-paid-residual-reuse".equals(methodKey))
-		{
-			return GlobalPotentialSchedulingPolicy.ComponentWeights.conditionalPaidResidualReuse();
-		}
-		return GlobalPotentialSchedulingPolicy.ComponentWeights.full();
-	}
-
 	private static void resetRuntimeValues(int scale)
 	{
 		StaticfinalTags.workflowNum = scale;
@@ -711,17 +637,21 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		PerformanceValue.ScheduleTime = 0L;
 		PerformanceValue.totalVmCount = 0;
 	}
-
+	
+	//生成方法接收工作流数量
 	private static List<Workflow> generateWorkload(List<TempWorkflow> tempWorkflows, int workflowCount, long seed)
 	{
-		List<Workflow> templates = materializeTemplateWorkflows(tempWorkflows);
-		Random random = new Random(seed);
-		List<Workflow> workflows = new ArrayList<Workflow>();
-		int workflowId = 0;
-		int arrivalTime = 0;
+		List<Workflow> templates = materializeTemplateWorkflows(tempWorkflows);//可选模板
+		Random random = new Random(seed);//随机数生成器的创建
+		List<Workflow> workflows = new ArrayList<Workflow>();//已经生成的工作流列表
+		int workflowId = 0;//下一个工作流编号
+		int arrivalTime = 0;//当前处理的仿真到达时刻
+		//用循环限制生成数量
 		while(workflows.size() < workflowCount)
 		{
-			int arrivingWorkflowCount = poisson(StaticfinalTags.arrivalLamda, random);
+			// 每个仿真时间单位抽取到达数量；λ 越大，平均到达的工作流越多。
+			int arrivingWorkflowCount = poisson(StaticfinalTags.arrivalLamda, random);//随机生成到达数量，进而确定到达时间
+			//抽到0，表示这个时刻没有请求，跳到下一时刻
 			if(arrivingWorkflowCount == 0)
 			{
 				arrivalTime++;
@@ -729,11 +659,13 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			}
 			for(int index = 0; index < arrivingWorkflowCount && workflows.size() < workflowCount; index++)
 			{
-				Workflow template = templates.get(random.nextInt(templates.size()));
+				Workflow template = templates.get(random.nextInt(templates.size()));//随机选择已有工作流模板
 				List<WTask> copiedTasks = cloneWorkflowTasks(template, workflowId,
-						new Random(seed + 7919L * (workflowId + 1L)));
-				bindTaskDependencies(copiedTasks);
+						new Random(seed + 7919L * (workflowId + 1L)));//复制任务并生成传输扰动：
+				bindTaskDependencies(copiedTasks);//建立实际任务对象之间的依赖
+				// 工作流截止时刻 D = 到达时刻 A + 模板基准 makespan × 截止期系数 γ。
 				int deadline = (int)(arrivalTime + template.getMakespan() * StaticfinalTags.deadlineBase);
+				//构造工作流并加入列表
 				Workflow workflow = new Workflow(workflowId, template.getWorkflowName(), arrivalTime,
 						template.getMakespan(), deadline);
 				workflow.setTaskList(copiedTasks);
@@ -742,16 +674,17 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			}
 			arrivalTime++;
 		}
+		// 保存本组仿真的实际执行时长输入；三种算法随后分别读取这同一份负载。
 		assignSeededRealTaskExecutionTimes(workflows, random);
 		return workflows;
 	}
-
+	//读取选中的模板文件
 	private static List<TempWorkflow> readMixedTemplates() throws IOException, DocumentException
 	{
-		List<TempWorkflow> templates = new ArrayList<TempWorkflow>();
+		List<TempWorkflow> templates = new ArrayList<TempWorkflow>();//先创建一个空列表，用于保存读取好的模板
 		for(String xmlFile: xmlFiles)
 		{
-			Path path = XML_DIR.resolve(xmlFile);
+			Path path = XML_DIR.resolve(xmlFile);//把模板目录与当前文件名组合起来
 			if(!Files.exists(path))
 			{
 				throw new IllegalStateException("Missing XML template: " + path);
@@ -760,30 +693,31 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return templates;
 	}
-
+	//打开一个 XML，读取任务
 	private static TempWorkflow readWorkflowTemplate(Path xmlPath) throws DocumentException
 	{
-		SAXReader reader = new SAXReader();
-		Document document = reader.read(xmlPath.toFile());
-		Element root = document.getRootElement();
-		List<Element> taskElements = root.elements("job");
-		List<TempWTask> tempTasks = new ArrayList<TempWTask>();
+		SAXReader reader = new SAXReader();//建 XML 读取工具
+		Document document = reader.read(xmlPath.toFile());//读取文件，得到整份 XML 文档
+		Element root = document.getRootElement();//获取文档最外层元素
+		List<Element> taskElements = root.elements("job");//取出所有任务
+		List<TempWTask> tempTasks = new ArrayList<TempWTask>();//创建空的临时任务列表，用来存接下来创建的任务对象
 		for(Element taskElement: taskElements)
 		{
-			String taskId = taskElement.attributeValue("id");
-			double runtime = Double.parseDouble(taskElement.attributeValue("runtime"));
-			tempTasks.add(new TempWTask(taskId, -1, runtime, 1.0));
+			String taskId = taskElement.attributeValue("id");//读取id
+			double runtime = Double.parseDouble(taskElement.attributeValue("runtime"));//读取运行时长
+			tempTasks.add(new TempWTask(taskId, -1, runtime, 1.0));//（任务编号，尚未分配实际工作流实例编号，从模板读取的执行时长，临时任务对象中的利用率字段值）
 		}
-		List<Element> childElements = root.elements("child");
+		List<Element> childElements = root.elements("child");//读取 <child>
 		for(Element childElement: childElements)
 		{
-			String childTaskId = childElement.attributeValue("ref");
-			List<String> inputFiles = collectInputFiles(taskElements, childTaskId);
+			String childTaskId = childElement.attributeValue("ref");//读取当前子任务编号。
+			List<String> inputFiles = collectInputFiles(taskElements, childTaskId);//查找子任务需要哪些输入文件。
+			//准备一个遍历工具 iterator，只要还有下一个元素，就继续循环
 			for(java.util.Iterator<Element> iterator = childElement.elementIterator(); iterator.hasNext();)
 			{
-				Element parentElement = iterator.next();
-				String parentTaskId = parentElement.attributeValue("ref");
-				int dataSize = resolveDataSize(taskElements, parentTaskId, inputFiles);
+				Element parentElement = iterator.next();//遍历其中的父元素：
+				String parentTaskId = parentElement.attributeValue("ref");//读取父任务编号
+				long dataSize = resolveDataSize(taskElements, parentTaskId, inputFiles);//计算父任务 A 输出、同时又被子任务 B 使用的数据总量
 				if(dataSize == 0)
 				{
 					dataSize = 1;
@@ -792,12 +726,14 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				{
 					if(childTask.getTaskId().equals(childTaskId))
 					{
+						//找到正在读取的子任务，将其父任务和数据传输量输入
 						childTask.getParentTaskList().add(new Constraint(parentTaskId, dataSize));
 						break;
 					}
 				}
 			}
 		}
+		//建立后继列表。
 		for(TempWTask childTask: tempTasks)
 		{
 			for(Constraint parentConstraint: childTask.getParentTaskList())
@@ -817,7 +753,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		workflow.setTaskList(tempTasks);
 		return workflow;
 	}
-
+	//找出子任务需要哪些文件
 	private static List<String> collectInputFiles(List<Element> taskElements, String taskId)
 	{
 		List<String> inputFiles = new ArrayList<String>();
@@ -827,11 +763,13 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			{
 				continue;
 			}
+			//遍历任务内部的 XML 子元素
 			for(java.util.Iterator<Element> iterator = taskElement.elementIterator(); iterator.hasNext();)
 			{
-				Element dataElement = iterator.next();
+				Element dataElement = iterator.next();//取出一个子元素
 				if("input".equals(dataElement.attributeValue("link")))
 				{
+					//判断它的 link 属性是不是 input，如果是，就读取文件名并保存：
 					inputFiles.add(dataElement.attributeValue("file"));
 				}
 			}
@@ -839,29 +777,32 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return inputFiles;
 	}
-
-	private static int resolveDataSize(List<Element> taskElements, String parentTaskId, List<String> inputFiles)
+	//计算父任务向当前子任务传多少数据
+	private static long resolveDataSize(List<Element> taskElements, String parentTaskId, List<String> inputFiles)
 	{
-		int dataSize = 0;
+		long dataSize = 0;
 		for(Element taskElement: taskElements)
 		{
 			if(!parentTaskId.equals(taskElement.attributeValue("id")))
 			{
 				continue;
 			}
+			//找到该父任务后，遍历它里面的元素
 			for(java.util.Iterator<Element> iterator = taskElement.elementIterator(); iterator.hasNext();)
 			{
 				Element dataElement = iterator.next();
+				//只保留父任务的输出文件，
 				if(!"output".equals(dataElement.attributeValue("link")))
 				{
 					continue;
 				}
 				String outputFile = dataElement.attributeValue("file");
 				for(String inputFile: inputFiles)
-				{
+				{				
+					//找到输出文件，判断当前子任务是否需要这个文件
 					if(inputFile.equals(outputFile))
 					{
-						dataSize += (int)Double.parseDouble(dataElement.attributeValue("size"));
+						dataSize = Math.addExact(dataSize, Math.round(Double.parseDouble(dataElement.attributeValue("size"))));
 					}
 				}
 			}
@@ -869,7 +810,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return dataSize;
 	}
-
+	//把临时对象转换为后续使用的模板对象
 	private static List<Workflow> materializeTemplateWorkflows(List<TempWorkflow> tempWorkflows)
 	{
 		List<Workflow> templateInstances = new ArrayList<Workflow>();
@@ -884,18 +825,19 @@ public final class Algorithm44PaperScaleMixedMainRunner
 					baseExecutionTime = 1;
 				}
 				WTask task = new WTask(tempTask.getTaskId(), -1, baseExecutionTime);
-				task.getParentIDList().addAll(copyConstraintList(tempTask.getParentTaskList()));
-				task.getSuccessorIDList().addAll(copyConstraintList(tempTask.getSuccessorTaskList()));
-				taskList.add(task);
+				task.getParentIDList().addAll(copyConstraintList(tempTask.getParentTaskList()));//复制前驱依赖记录
+				task.getSuccessorIDList().addAll(copyConstraintList(tempTask.getSuccessorTaskList()));//复制后继依赖记录
+				taskList.add(task);//把这个新任务加入当前模板的任务列表
 			}
+			//（工作流编号，名称，到达时间，makespan，截止时间）
 			Workflow workflow = new Workflow(-1, tempWorkflow.getWorkflowName(), -1, -1, -1);
-			workflow.setTaskList(taskList);
-			workflow.setMakespan(WorkflowProducer.CalculateMakespan(workflow));
-			templateInstances.add(workflow);
+			workflow.setTaskList(taskList);//将新建的任务列表放进工作流模板
+			workflow.setMakespan(WorkflowProducer.CalculateMakespan(workflow));//计算基准makespan
+			templateInstances.add(workflow);//把转换好的模板放进工作流列表。
 		}
 		return templateInstances;
 	}
-
+	//逐条复制依赖记录
 	private static List<Constraint> copyConstraintList(List<Constraint> constraints)
 	{
 		List<Constraint> copied = new ArrayList<Constraint>(constraints.size());
@@ -905,7 +847,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return copied;
 	}
-
+	//复制任务
 	private static List<WTask> cloneWorkflowTasks(Workflow template, int workflowId, Random transferRandom)
 	{
 		List<WTask> copiedTasks = new ArrayList<WTask>();
@@ -918,17 +860,18 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			copiedTask.getSuccessorIDList().addAll(copyConstraintList(task.getSuccessorIDList()));
 			copiedTasks.add(copiedTask);
 		}
-		applySeededTransferVariance(copiedTasks, transferRandom);
+		applySeededTransferVariance(copiedTasks, transferRandom);//开始传输数据量扰动
 		return copiedTasks;
 	}
-
+	
+	//传输数据量扰动
 	private static void applySeededTransferVariance(List<WTask> tasks, Random random)
 	{
 		if(transferVarianceBeta <= 0.0)
 		{
 			return;
 		}
-		Map<String, Integer> variedEdgeSizes = new LinkedHashMap<String, Integer>();
+		Map<String, Long> variedEdgeSizes = new LinkedHashMap<String, Long>();
 		for(WTask child: tasks)
 		{
 			for(Constraint parent: child.getParentIDList())
@@ -936,19 +879,20 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				String key = edgeKey(parent.getTaskId(), child.getTaskId());
 				if(!variedEdgeSizes.containsKey(key))
 				{
-					variedEdgeSizes.put(key, Integer.valueOf(variedTransferSize(parent.getDataSize(), random)));
+					variedEdgeSizes.put(key, Long.valueOf(variedTransferSize(parent.getDataSize(), random)));//数据量随机
 				}
 			}
 		}
+		//把数据传输量随机后的结果分别写给子任务和父任务
 		for(WTask task: tasks)
 		{
 			List<Constraint> variedParents = new ArrayList<Constraint>();
 			for(Constraint parent: task.getParentIDList())
 			{
 				String key = edgeKey(parent.getTaskId(), task.getTaskId());
-				Integer dataSize = variedEdgeSizes.get(key);
+				Long dataSize = variedEdgeSizes.get(key);
 				variedParents.add(new Constraint(parent.getTaskId(),
-						dataSize == null ? parent.getDataSize() : dataSize.intValue()));
+						dataSize == null ? parent.getDataSize() : dataSize.longValue()));
 			}
 			task.getParentIDList().clear();
 			task.getParentIDList().addAll(variedParents);
@@ -957,30 +901,30 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			for(Constraint successor: task.getSuccessorIDList())
 			{
 				String key = edgeKey(task.getTaskId(), successor.getTaskId());
-				Integer dataSize = variedEdgeSizes.get(key);
+				Long dataSize = variedEdgeSizes.get(key);
 				variedSuccessors.add(new Constraint(successor.getTaskId(),
-						dataSize == null ? successor.getDataSize() : dataSize.intValue()));
+						dataSize == null ? successor.getDataSize() : dataSize.longValue()));
 			}
 			task.getSuccessorIDList().clear();
 			task.getSuccessorIDList().addAll(variedSuccessors);
 		}
 	}
-
 	private static String edgeKey(String parentTaskId, String childTaskId)
 	{
 		return parentTaskId + "->" + childTaskId;
 	}
-
-	private static int variedTransferSize(int baseSize, Random random)
+	private static long variedTransferSize(long baseSize, Random random)
 	{
-		double multiplier = 1.0 + random.nextGaussian() * transferVarianceBeta;
+		double multiplier = 1.0 + random.nextGaussian() * transferVarianceBeta;//随机生成每条依赖边的传输数据量
 		if(multiplier < 0.05)
 		{
 			multiplier = 0.05;
 		}
-		return Math.max(1, (int)Math.round(Math.max(1, baseSize) * multiplier));
+		double bytes=Math.max(1L,baseSize)*multiplier;
+            if(!Double.isFinite(bytes) || bytes>=Long.MAX_VALUE)throw new IllegalArgumentException("Transfer size exceeds supported 64-bit bytes");
+            return Math.max(1L,Math.round(bytes));
 	}
-
+	//从任务编号关联到任务对象
 	private static void bindTaskDependencies(List<WTask> tasks)
 	{
 		for(WTask connectedTask: tasks)
@@ -991,8 +935,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				{
 					if(parentConstraint.getTaskId().equals(parentTask.getTaskId()))
 					{
-						connectedTask.getParentTaskList().add(
-								new ConstraintWTask(parentTask, parentConstraint.getDataSize()));
+						connectedTask.getParentTaskList().add(new ConstraintWTask(parentTask, parentConstraint.getDataSize()));
 						break;
 					}
 				}
@@ -1003,15 +946,14 @@ public final class Algorithm44PaperScaleMixedMainRunner
 				{
 					if(successorConstraint.getTaskId().equals(successorTask.getTaskId()))
 					{
-						connectedTask.getSuccessorTaskList().add(
-								new ConstraintWTask(successorTask, successorConstraint.getDataSize()));
+						connectedTask.getSuccessorTaskList().add(new ConstraintWTask(successorTask, successorConstraint.getDataSize()));
 						break;
 					}
 				}
 			}
 		}
 	}
-
+	//生成任务真实基础执行时间
 	private static void assignSeededRealTaskExecutionTimes(List<Workflow> workflows, Random random)
 	{
 		for(Workflow workflow: workflows)
@@ -1019,8 +961,8 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			for(WTask task: workflow.getTaskList())
 			{
 				double standardDeviation = task.getBaseExecutionTime() * StaticfinalTags.standardDeviation;
-				int realBaseExecutionTime =
-						(int)Math.round(task.getBaseExecutionTime() + random.nextGaussian() * standardDeviation);
+				//随机生成每个任务的实际基础执行时长
+				int realBaseExecutionTime =(int)Math.round(task.getBaseExecutionTime() + random.nextGaussian() * standardDeviation);
 				if(realBaseExecutionTime < 0)
 				{
 					realBaseExecutionTime = -realBaseExecutionTime;
@@ -1033,7 +975,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 			}
 		}
 	}
-
+	//计算每个时刻随机到达数量
 	private static int poisson(double lambda, Random random)
 	{
 		int value = 0;
@@ -1050,547 +992,98 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		while(product >= threshold);
 		return value;
 	}
+	//把 RMWS 实现标签和权重说明写进汇总信息
+    private static Map<String,Object> rmwsProtocol() {
+        Map<String,Object> p=new LinkedHashMap<String,Object>();
+        p.put("methodKey","rmws-published");p.put("implementation","published-PUR-LFT-incremental-cost-v2");
+        p.put("theta",1.5);p.put("authorCodeVerified",Boolean.FALSE);
+        p.put("source","Ma et al. 2021, Algorithms 1-3, Eqs. 1-12; adapted to common simulator");
+        return p;
+    }
+    static String configurationFingerprint() throws IOException {
+        String identity="unified-v3-physical-forecast;source="+RunProtocol.sourceHash()
+                +";environment="+JsonSupport.toJson(environmentParameters())+";templates="+JsonSupport.toJson(templateIdentities());
+        return WorkloadFingerprint.sha256(identity.getBytes(StandardCharsets.UTF_8));
+    }
 
-	private static void applyNosfDeltas(List<ResultRow> rows)
-	{
-		Map<String, ResultRow> nosfByWorkload = new LinkedHashMap<String, ResultRow>();
-		for(ResultRow row: rows)
-		{
-			if("nosf-original".equals(row.methodKey))
-			{
-				nosfByWorkload.put(workloadKey(row.family, row.scale, row.seed), row);
-			}
-		}
-		for(ResultRow row: rows)
-		{
-			ResultRow nosf = nosfByWorkload.get(workloadKey(row.family, row.scale, row.seed));
-			if(nosf == null)
-			{
-				throw new IllegalStateException("Missing NOSF row for scale=" + row.scale + " seed=" + row.seed);
-			}
-			row.costDeltaVsNosf = row.totalCost - nosf.totalCost;
-			row.resourceUtilizationDeltaVsNosf = row.resourceUtilization - nosf.resourceUtilization;
-			row.timeViolationDeltaVsNosf = row.timeViolationSignedRatio - nosf.timeViolationSignedRatio;
-			row.deadlineDeviationDeltaVsNosf = row.deadlineDeviationSignedRatio - nosf.deadlineDeviationSignedRatio;
-			row.positiveTimeViolationDeltaVsNosf = row.positiveTimeViolationRatio - nosf.positiveTimeViolationRatio;
-			row.countViolationDeltaVsNosf = row.countViolationRatio - nosf.countViolationRatio;
-			row.successRateDeltaVsNosf = row.successRatePercent - nosf.successRatePercent;
-			row.correctedProxyRewardDeltaVsNosf = row.correctedProxyReward - nosf.correctedProxyReward;
-			row.runtimeRatioVsNosf = nosf.runtimeMs <= 0 ? 0.0 : row.runtimeMs / (double)nosf.runtimeMs;
-			row.schedulingTimePerTaskMs = row.totalTaskCount == 0 ? 0.0
-					: row.schedulingTimeTotalMs / (double)row.totalTaskCount;
-			row.dominancePass = row.costDeltaVsNosf <= 0.0
-					&& row.positiveTimeViolationDeltaVsNosf <= 0.0
-					&& row.countViolationDeltaVsNosf <= 0.0
-					&& row.successRateDeltaVsNosf >= 0.0;
-			row.costDeadlineParetoPass = row.costDeltaVsNosf <= 0.0
-					&& row.countViolationDeltaVsNosf <= 0.0
-					&& row.successRateDeltaVsNosf >= 0.0
-					&& row.positiveTimeViolationDeltaVsNosf <= POSITIVE_VIOLATION_TOLERANCE;
-			row.deadlineSafetyPass = row.countViolationDeltaVsNosf <= 0.0
-					&& row.successRateDeltaVsNosf >= 0.0
-					&& row.positiveTimeViolationDeltaVsNosf <= 0.0;
-			row.trueFailure = row.countViolationDeltaVsNosf > 0.0 || row.successRateDeltaVsNosf < 0.0;
-			row.signedOnlyRegression = row.timeViolationDeltaVsNosf > 0.0
-					&& row.positiveTimeViolationDeltaVsNosf <= 0.0
-					&& row.countViolationDeltaVsNosf <= 0.0
-					&& row.successRateDeltaVsNosf >= 0.0;
-		}
-	}
+    private static Map<String,Object> environmentParameters() {
+        Map<String,Object> p=new LinkedHashMap<String,Object>();
+        p.put("alpha",executionVarianceAlpha);p.put("beta",transferVarianceBeta);
+        p.put("gamma",deadlineFactor);p.put("lambda",arrivalLambda);p.put("z",VAR_DEVIATION);
+        p.put("startupSeconds",StaticfinalTags.createVmTime);p.put("billingSeconds",StaticfinalTags.VmSlot);
+        p.put("bandwidthBytesPerSecond",StaticfinalTags.bandwidth);
+        List<Object> vmTypes=new ArrayList<Object>();
+        for(vmInfo.VmResource.VmParameter vm:vmInfo.VmResource.VmParameter.values()) {
+            Map<String,Object> type=new LinkedHashMap<String,Object>();
+            type.put("name",vm.getVmType());type.put("durationMultiplier",vm.getFactor());type.put("price",vm.getPrice());vmTypes.add(type);
+        }
+        p.put("vmTypes",vmTypes);return p;
+    }
 
-	private static void writeLongCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_long.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("family", "scale", "seed", "workloadPath", "methodKey",
-					"metricSet", "workflowCount", "totalTaskCount", "finishedTaskCount",
-					"totalRentalCost", "resourceUtilization", "timeViolationSignedRatio",
-					"deadlineDeviationSignedRatio", "positiveTimeViolationRatio", "countViolationRatio",
-					"successRatePercent", "usedVmCount", "schedulingTimeTotalMs", "schedulingTimePerTaskMs",
-					"runtimeMs", "runtimeRatioVsNosf", "costDeltaVsNosf",
-					"resourceUtilizationDeltaVsNosf", "timeViolationDeltaVsNosf",
-					"deadlineDeviationDeltaVsNosf", "positiveTimeViolationDeltaVsNosf",
-					"countViolationDeltaVsNosf", "successRateDeltaVsNosf",
-					"correctedProxyReward", "correctedProxyRewardDeltaVsNosf",
-					"actionChangeCount", "trueCostIncreaseAcceptedCount", "dominancePass",
-					"avgCandidateCount", "maxCandidateCount", "avgFullCandidateCount",
-					"maxFullCandidateCount", "prunedCandidateCount", "dominatedCandidatePrunedCount",
-					"costDeadlineParetoPass", "deadlineSafetyPass", "trueFailure",
-					"signedOnlyRegression", "invalidActionCount", "metricIssueCount",
-					"nanOrInfinity", "usedOutcomeForSelection", "exactRmwsReproduction",
-					"sourceCompatibleRmwsStyle", "sourceCompatibleGlobalPotential",
-					"fullReadyTaskVmJointEnumeration", "twoStagePotentialApproximation",
-					"performanceClaim"));
-			for(ResultRow row: rows)
-			{
-				writeCsvLine(writer, Arrays.asList(row.family, String.valueOf(row.scale), String.valueOf(row.seed),
-						row.workloadPath.toString(), row.methodKey, METRIC_SET, String.valueOf(row.workflowCount),
-						String.valueOf(row.totalTaskCount), String.valueOf(row.finishedTaskCount),
-						format(row.totalCost), format(row.resourceUtilization), format(row.timeViolationSignedRatio),
-						format(row.deadlineDeviationSignedRatio), format(row.positiveTimeViolationRatio),
-						format(row.countViolationRatio), format(row.successRatePercent), String.valueOf(row.usedVmCount),
-						String.valueOf(row.schedulingTimeTotalMs), format(row.schedulingTimePerTaskMs),
-						String.valueOf(row.runtimeMs), format(row.runtimeRatioVsNosf), format(row.costDeltaVsNosf),
-						format(row.resourceUtilizationDeltaVsNosf), format(row.timeViolationDeltaVsNosf),
-						format(row.deadlineDeviationDeltaVsNosf), format(row.positiveTimeViolationDeltaVsNosf),
-						format(row.countViolationDeltaVsNosf), format(row.successRateDeltaVsNosf),
-						format(row.correctedProxyReward), format(row.correctedProxyRewardDeltaVsNosf),
-						String.valueOf(row.actionChangeCount), String.valueOf(row.trueCostIncreaseAcceptedCount),
-						String.valueOf(row.dominancePass),
-						format(row.avgCandidateCount), String.valueOf(row.maxCandidateCount),
-						format(row.avgFullCandidateCount), String.valueOf(row.maxFullCandidateCount),
-						String.valueOf(row.prunedCandidateCount),
-						String.valueOf(row.dominatedCandidatePrunedCount),
-						String.valueOf(row.costDeadlineParetoPass),
-						String.valueOf(row.deadlineSafetyPass), String.valueOf(row.trueFailure),
-						String.valueOf(row.signedOnlyRegression), "0", "0", "false", "false", "false",
-						String.valueOf("rmws-style-source-compatible".equals(row.methodKey)),
-						String.valueOf(isGlobalPotentialMethod(row.methodKey)), "false",
-						String.valueOf(isGlobalPotentialMethod(row.methodKey)), "false"));
-			}
-		}
-	}
+    private static Map<String,Object> templateIdentities() throws IOException {
+        Map<String,Object> ids=new LinkedHashMap<String,Object>();
+        for(String file:xmlFiles)ids.put(file,WorkloadFingerprint.fromFile(XML_DIR.resolve(file)));
+        return ids;
+    }
 
-	private static void writeMethodSummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		Map<String, Aggregate> aggregates = aggregateByMethod(rows);
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_method_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("methodKey", "rowCount", "meanCostDeltaVsNosf",
-					"stdCostDeltaVsNosf",
-					"meanResourceUtilizationDeltaVsNosf", "meanPositiveTimeViolationDeltaVsNosf",
-					"meanTimeViolationDeltaVsNosf", "meanCountViolationDeltaVsNosf",
-					"meanSuccessRateDeltaVsNosf", "meanCorrectedProxyRewardDeltaVsNosf",
-					"meanRuntimeRatioVsNosf", "dominancePassRows", "costDeadlineParetoPassRows",
-					"deadlineSafetyPassRows", "trueFailureRows", "dominancePassRate",
-					"costDeadlineParetoPassRate", "deadlineSafetyPassRate", "trueFailureRate"));
-			for(Aggregate aggregate: aggregates.values())
-			{
-				writeCsvLine(writer, aggregate.toCsv());
-			}
-		}
-	}
+    private static Map<String,Object> outputIdentity() throws IOException {
+        Map<String,Object> p=new LinkedHashMap<String,Object>();
+        p.put("schema","unified-run-v3");p.put("configurationFingerprint",configurationFingerprint());
+        p.put("sourceSha256",RunProtocol.sourceHash());
+        p.put("experimentProtocolSha256",System.getProperty("gpops.experimentProtocolSha256","development"));
+        p.put("methods",Arrays.asList(methods));p.put("gpopsVariant",gpopsVariant);
+        p.put("scales",scaleList());p.put("seeds",seedList());
+        p.put("runMode",System.getProperty("gpops.runMode","standard"));
+        p.put("jobId",System.getProperty("gpops.jobId","development"));
+        p.put("runtimeEnvironment",runtimeEnvironment());
+        p.put("mechanismEnabled",Boolean.getBoolean("gpops.mechanism"));
+        p.put("decisionTraceEnabled",!System.getProperty("gpops.profileDir","").isEmpty());
+        p.put("javaRuntime",System.getProperty("java.runtime.version"));
+        p.put("javaVm",System.getProperty("java.vm.name"));
+        p.put("osArch",System.getProperty("os.arch"));
+        Map<String,Object> libs=new LinkedHashMap<String,Object>();
+        List<Path> libraries=new ArrayList<Path>();
+        try(java.util.stream.Stream<Path> paths=Files.list(Paths.get("lib"))) {
+            paths.filter(path -> path.toString().endsWith(".jar")).forEach(libraries::add);
+        }
+        java.util.Collections.sort(libraries);
+        for(Path path:libraries)libs.put(path.getFileName().toString(),WorkloadFingerprint.fromFile(path));
+        p.put("libraries",libs);return p;
+    }
 
-	private static void writeScaleSummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_scale_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("scale", "methodKey", "totalCost", "resourceUtilization",
-					"positiveTimeViolation", "timeViolationAuxiliary", "countViolation", "successRatePercent",
-					"runtimeRatioVsNosf", "costDeltaVsNosf", "positiveTimeViolationDeltaVsNosf",
-					"countViolationDeltaVsNosf", "successRateDeltaVsNosf", "dominancePassRate",
-					"costDeadlineParetoPassRate", "deadlineSafetyPassRate", "trueFailureRate"));
-			for(Aggregate aggregate: aggregateByScaleAndMethod(rows).values())
-			{
-				writeCsvLine(writer, Arrays.asList(String.valueOf(aggregate.scale), aggregate.methodKey,
-						format(aggregate.meanTotalCost()), format(aggregate.meanResourceUtilization()),
-						format(aggregate.meanPositiveTimeViolation()), format(aggregate.meanTimeViolation()),
-						format(aggregate.meanCountViolation()), format(aggregate.meanSuccessRate()),
-						format(aggregate.meanRuntimeRatio()), format(aggregate.meanCostDelta()),
-						format(aggregate.meanPositiveTimeViolationDelta()), format(aggregate.meanCountViolationDelta()),
-						format(aggregate.meanSuccessRateDelta()), format(aggregate.passRate(aggregate.dominancePassRows)),
-						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
-						format(aggregate.passRate(aggregate.deadlineSafetyPassRows)),
-						format(aggregate.passRate(aggregate.trueFailureRows))));
-			}
-		}
-	}
+    private static Map<String,Object> runtimeEnvironment() {
+        Map<String,Object> p=new LinkedHashMap<String,Object>();
+        p.put("maxHeapBytes",Runtime.getRuntime().maxMemory());
+        p.put("availableProcessors",Runtime.getRuntime().availableProcessors());
+        p.put("executionConcurrencyCap",Integer.getInteger("gpops.concurrencyCap",1));
+        p.put("javaVmArguments",java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments());
+        Map<String,Object> effective=new LinkedHashMap<String,Object>();
+        try {
+            javax.management.MBeanServer server=java.lang.management.ManagementFactory.getPlatformMBeanServer();
+            javax.management.ObjectName diagnostic=new javax.management.ObjectName("com.sun.management:type=HotSpotDiagnostic");
+            for(String name:new String[]{"MaxHeapSize","ActiveProcessorCount","ParallelGCThreads","ConcGCThreads"}) {
+                javax.management.openmbean.CompositeData option=(javax.management.openmbean.CompositeData)server.invoke(
+                    diagnostic,"getVMOption",new Object[]{name},new String[]{"java.lang.String"});
+                effective.put(name,Long.valueOf(String.valueOf(option.get("value"))));
+            }
+        } catch(Exception exception) {
+            throw new IllegalStateException("Cannot capture effective JVM heap/thread settings",exception);
+        }
+        p.put("effectiveJvmOptions",effective);
+        return p;
+    }
 
-	private static void writeFamilySummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_family_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("family", "methodKey", "rowCount", "meanCostDeltaVsNosf",
-					"meanPositiveTimeViolationDeltaVsNosf", "meanCountViolationDeltaVsNosf",
-					"meanSuccessRateDeltaVsNosf", "meanCorrectedProxyRewardDeltaVsNosf",
-					"meanRuntimeRatioVsNosf", "dominancePassRate", "costDeadlineParetoPassRate",
-					"deadlineSafetyPassRate", "trueFailureRate"));
-			for(Aggregate aggregate: aggregateByFamilyAndMethod(rows).values())
-			{
-				writeCsvLine(writer, Arrays.asList(aggregate.family, aggregate.methodKey,
-						String.valueOf(aggregate.rowCount), format(aggregate.meanCostDelta()),
-						format(aggregate.meanPositiveTimeViolationDelta()), format(aggregate.meanCountViolationDelta()),
-						format(aggregate.meanSuccessRateDelta()), format(aggregate.meanCorrectedProxyRewardDelta()),
-						format(aggregate.meanRuntimeRatio()), format(aggregate.passRate(aggregate.dominancePassRows)),
-						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
-						format(aggregate.passRate(aggregate.deadlineSafetyPassRows)),
-						format(aggregate.passRate(aggregate.trueFailureRows))));
-			}
-		}
-	}
-
-	private static void writeFamilyScaleSummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_family_scale_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("family", "scale", "methodKey", "rowCount",
-					"meanCostDeltaVsNosf", "meanPositiveTimeViolationDeltaVsNosf",
-					"meanCountViolationDeltaVsNosf", "meanSuccessRateDeltaVsNosf",
-					"meanCorrectedProxyRewardDeltaVsNosf", "meanRuntimeRatioVsNosf",
-					"costDeadlineParetoPassRate", "trueFailureRate"));
-			for(Aggregate aggregate: aggregateByFamilyScaleAndMethod(rows).values())
-			{
-				writeCsvLine(writer, Arrays.asList(aggregate.family, String.valueOf(aggregate.scale),
-						aggregate.methodKey, String.valueOf(aggregate.rowCount), format(aggregate.meanCostDelta()),
-						format(aggregate.meanPositiveTimeViolationDelta()), format(aggregate.meanCountViolationDelta()),
-						format(aggregate.meanSuccessRateDelta()), format(aggregate.meanCorrectedProxyRewardDelta()),
-						format(aggregate.meanRuntimeRatio()),
-						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
-						format(aggregate.passRate(aggregate.trueFailureRows))));
-			}
-		}
-	}
-
-	private static void writeSeedSummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_seed_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("seed", "methodKey", "rowCount", "meanCostDeltaVsNosf",
-					"meanPositiveTimeViolationDeltaVsNosf", "meanCountViolationDeltaVsNosf",
-					"meanSuccessRateDeltaVsNosf", "meanRuntimeRatioVsNosf", "dominancePassRate",
-					"costDeadlineParetoPassRate", "deadlineSafetyPassRate", "trueFailureRate"));
-			for(Aggregate aggregate: aggregateBySeedAndMethod(rows).values())
-			{
-				writeCsvLine(writer, Arrays.asList(String.valueOf(aggregate.seed), aggregate.methodKey,
-						String.valueOf(aggregate.rowCount), format(aggregate.meanCostDelta()),
-						format(aggregate.meanPositiveTimeViolationDelta()), format(aggregate.meanCountViolationDelta()),
-						format(aggregate.meanSuccessRateDelta()), format(aggregate.meanRuntimeRatio()),
-						format(aggregate.passRate(aggregate.dominancePassRows)),
-						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
-						format(aggregate.passRate(aggregate.deadlineSafetyPassRows)),
-						format(aggregate.passRate(aggregate.trueFailureRows))));
-			}
-		}
-	}
-
-	private static void writeParetoLabelSummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_pareto_label_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("methodKey", "rowCount", "dominancePassRows",
-					"costDeadlineParetoPassRows", "deadlineSafetyPassRows", "trueFailureRows",
-					"signedOnlyRegressionRows", "dominancePassRate", "costDeadlineParetoPassRate",
-					"deadlineSafetyPassRate", "trueFailureRate"));
-			for(Aggregate aggregate: aggregateByMethod(rows).values())
-			{
-				writeCsvLine(writer, Arrays.asList(aggregate.methodKey, String.valueOf(aggregate.rowCount),
-						String.valueOf(aggregate.dominancePassRows),
-						String.valueOf(aggregate.costDeadlineParetoPassRows),
-						String.valueOf(aggregate.deadlineSafetyPassRows), String.valueOf(aggregate.trueFailureRows),
-						String.valueOf(aggregate.signedOnlyRegressionRows),
-						format(aggregate.passRate(aggregate.dominancePassRows)),
-						format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)),
-						format(aggregate.passRate(aggregate.deadlineSafetyPassRows)),
-						format(aggregate.passRate(aggregate.trueFailureRows))));
-			}
-		}
-	}
-
-	private static void writeRuntimeSummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_runtime_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("methodKey", "rowCount", "meanRuntimeMs", "stdRuntimeMs",
-					"meanSchedulingTimeTotalMs", "meanSchedulingTimePerTaskMs", "meanRuntimeRatioVsNosf"));
-			for(Aggregate aggregate: aggregateByMethod(rows).values())
-			{
-				writeCsvLine(writer, Arrays.asList(aggregate.methodKey, String.valueOf(aggregate.rowCount),
-						format(aggregate.meanRuntimeMs()), format(aggregate.stdRuntimeMs()),
-						format(aggregate.meanSchedulingTimeTotalMs()),
-						format(aggregate.meanSchedulingTimePerTaskMs()), format(aggregate.meanRuntimeRatio())));
-			}
-		}
-	}
-
-	private static void writeAuditSummaryCsv(List<ResultRow> rows) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_audit_summary.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("methodKey", "rowCount", "invalidActionCountTotal",
-					"metricIssueCountTotal", "nanOrInfinityCount", "usedOutcomeForSelectionRows",
-					"actionChangeCountTotal", "trueCostIncreaseAcceptedCountTotal",
-					"avgCandidateCount", "maxCandidateCount", "avgFullCandidateCount",
-					"maxFullCandidateCount", "prunedCandidateCountTotal",
-					"dominatedCandidatePrunedCountTotal",
-					"exactRmwsReproduction", "sourceCompatibleRmwsStyle", "performanceClaim"));
-			for(Aggregate aggregate: aggregateByMethod(rows).values())
-			{
-				writeCsvLine(writer, Arrays.asList(aggregate.methodKey, String.valueOf(aggregate.rowCount), "0", "0",
-						"0", "0", String.valueOf(aggregate.actionChangeCountTotal),
-						String.valueOf(aggregate.trueCostIncreaseAcceptedCountTotal),
-						format(aggregate.meanAvgCandidateCount()),
-						String.valueOf(aggregate.maxCandidateCount),
-						format(aggregate.meanAvgFullCandidateCount()),
-						String.valueOf(aggregate.maxFullCandidateCount),
-						String.valueOf(aggregate.prunedCandidateCountTotal),
-						String.valueOf(aggregate.dominatedCandidatePrunedCountTotal), "false",
-						String.valueOf("rmws-style-source-compatible".equals(aggregate.methodKey)), "false"));
-			}
-		}
-	}
-
-	private static void writeRuntimeBlockersCsv(List<BlockerRow> blockers) throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_runtime_blockers.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("family", "scale", "seed", "workloadPath", "methodKey",
-					"validationStatus", "blockerReason", "performanceClaim"));
-			for(BlockerRow blocker: blockers)
-			{
-				writeCsvLine(writer, Arrays.asList(blocker.family, String.valueOf(blocker.scale),
-						String.valueOf(blocker.seed), blocker.workloadPath.toString(), blocker.methodKey,
-						blocker.validationStatus, blocker.blockerReason, "false"));
-			}
-		}
-	}
-
-	private static void writeTemplateManifestCsv() throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_template_manifest.csv"),
-				StandardCharsets.UTF_8))
-		{
-			writeCsvLine(writer, Arrays.asList("templateFilter", "templateFile", "xmlPath"));
-			for(String xmlFile: xmlFiles)
-			{
-				writeCsvLine(writer, Arrays.asList(templateLabel, xmlFile, XML_DIR.resolve(xmlFile).toString()));
-			}
-		}
-	}
-
-	private static void writeAliasCopies() throws IOException
-	{
-		copyIfExists("algorithm44_long.csv", "long.csv");
-		copyIfExists("algorithm44_method_summary.csv", "method_summary.csv");
-		copyIfExists("algorithm44_scale_summary.csv", "scale_summary.csv");
-		copyIfExists("algorithm44_seed_summary.csv", "seed_summary.csv");
-		copyIfExists("algorithm44_pareto_label_summary.csv", "pareto_label_summary.csv");
-		copyIfExists("algorithm44_runtime_summary.csv", "runtime_summary.csv");
-		copyIfExists("algorithm44_audit_summary.csv", "audit_summary.csv");
-		copyIfExists("algorithm44_family_summary.csv", "family_summary.csv");
-		copyIfExists("algorithm44_family_scale_summary.csv", "family_scale_summary.csv");
-		copyIfExists("algorithm44_runtime_blockers.csv", "runtime_blockers.csv");
-		copyIfExists("algorithm44_template_manifest.csv", "template_manifest.csv");
-		copyIfExists("algorithm44_summary.json", "summary.json");
-		copyIfExists("algorithm44_summary.md", "summary.md");
-	}
-
-	private static void copyIfExists(String sourceName, String targetName) throws IOException
-	{
-		Path source = OUTPUT_DIR.resolve(sourceName);
-		if(Files.exists(source))
-		{
-			Files.copy(source, OUTPUT_DIR.resolve(targetName), StandardCopyOption.REPLACE_EXISTING);
-		}
-	}
-
-	private static void writeSummary(List<ResultRow> rows, List<BlockerRow> blockers, boolean complete) throws IOException
-	{
-		Map<String, Object> summary = new LinkedHashMap<String, Object>();
-		Map<String, Aggregate> methodAggregates = aggregateByMethod(rows);
-		summary.put("status", complete && blockers.isEmpty() ? "paper-scale-mixed-complete"
-				: (complete ? "paper-scale-mixed-complete-with-runtime-blockers" : "paper-scale-mixed-partial"));
-		summary.put("family", templateLabel);
-		summary.put("templateFilter", templateLabel);
-		summary.put("templateFiles", Arrays.asList(xmlFiles));
-		summary.put("mixedFamilies", Arrays.asList("cybershake", "montage", "inspiral", "sipht", "epigenomics"));
-		summary.put("scales", scaleList());
-		summary.put("seeds", seedList());
-		summary.put("methodRows", Integer.valueOf(rows.size()));
-		summary.put("runtimeBlockedRows", Integer.valueOf(blockers.size()));
-		summary.put("workloadRows", Integer.valueOf(seeds.length * scales.length));
-		summary.put("metricSet", METRIC_SET);
-		summary.put("positiveTimeViolationPrimary", Boolean.TRUE);
-		summary.put("timeViolationAuxiliary", Boolean.TRUE);
-		summary.put("deadlineDeviationAuxiliary", "project workflowDeviation");
-		summary.put("positiveViolationTolerance", Double.valueOf(POSITIVE_VIOLATION_TOLERANCE));
-		summary.put("arrivalLambda", Double.valueOf(arrivalLambda));
-		summary.put("deadlineFactorGamma", Double.valueOf(deadlineFactor));
-		summary.put("executionVarianceAlpha", Double.valueOf(executionVarianceAlpha));
-		summary.put("transferVarianceBeta", Double.valueOf(transferVarianceBeta));
-		summary.put("varDeviation", Double.valueOf(VAR_DEVIATION));
-		summary.put("exactRmwsReproduction", Boolean.FALSE);
-		summary.put("sourceCompatibleRmwsStyle", Boolean.TRUE);
-		summary.put("officialRosaReproduction", Boolean.FALSE);
-		summary.put("officialIcPcpd2Reproduction", Boolean.FALSE);
-		summary.put("diagnosticAdapters", Arrays.asList("rosa-original", "ic-pcpd2-original"));
-		summary.put("performanceClaim", Boolean.FALSE);
-		summary.put("usedOutcomeForSelectionRows", Integer.valueOf(0));
-		summary.put("methodSummaries", aggregateMap(methodAggregates));
-		summary.put("runtimeBlockers", blockerMaps(blockers));
-		JsonSupport.writeJson(OUTPUT_DIR.resolve("algorithm44_summary.json"), summary);
-
-		Map<String, Object> recommendation = new LinkedHashMap<String, Object>();
-		recommendation.put("status", complete && blockers.isEmpty() ? "complete"
-				: (complete ? "complete-with-runtime-blockers" : "partial"));
-		recommendation.put("readyForPaperClaim", Boolean.FALSE);
-		recommendation.put("recommendedNextStep",
-				"Review 10-seed mixed-scale stability, then run ablation and gamma/alpha/beta sensitivity.");
-		recommendation.put("exactRmwsReproduction", Boolean.FALSE);
-		recommendation.put("sourceCompatibleRmwsStyle", Boolean.TRUE);
-		recommendation.put("officialRosaReproduction", Boolean.FALSE);
-		recommendation.put("officialIcPcpd2Reproduction", Boolean.FALSE);
-		recommendation.put("diagnosticAdapters", Arrays.asList("rosa-original", "ic-pcpd2-original"));
-		recommendation.put("positiveTimeViolationPrimary", Boolean.TRUE);
-		recommendation.put("performanceClaim", Boolean.FALSE);
-		JsonSupport.writeJson(OUTPUT_DIR.resolve("recommendation.json"), recommendation);
-		writeSummaryMarkdown(methodAggregates, blockers);
-	}
-
-	private static void writeSummaryMarkdown(Map<String, Aggregate> methodAggregates, List<BlockerRow> blockers)
-			throws IOException
-	{
-		try(BufferedWriter writer = Files.newBufferedWriter(OUTPUT_DIR.resolve("algorithm44_summary.md"),
-				StandardCharsets.UTF_8))
-		{
-			writer.write("# Algorithm44 Paper-Scale Mixed Main\n\n");
-			writer.write("- Status: paper-scale mixed complete\n");
-			writer.write("- Workload: mixed online multi-workflow\n");
-			writer.write("- Scales: " + scaleList() + " workflows\n");
-			writer.write("- Seeds: " + seedList() + "\n");
-			writer.write("- Primary deadline severity metric: PositiveTimeViolation\n");
-			writer.write("- Parameters: lambda=" + arrivalLambda + ", gamma=" + deadlineFactor
-					+ ", alpha=" + executionVarianceAlpha + ", beta=" + transferVarianceBeta + "\n");
-			writer.write("- RMWS-style is source-compatible, not an official exact reproduction.\n");
-			writer.write("- Runtime blocked rows: " + blockers.size() + "\n");
-			writer.write("- performanceClaim=false\n\n");
-			writer.write("| Method | Rows | Mean cost delta vs NOSF | Mean positive violation delta | Mean count delta | Mean success delta | Mean runtime ratio | Pareto pass rate |\n");
-			writer.write("|---|---:|---:|---:|---:|---:|---:|---:|\n");
-			for(Aggregate aggregate: methodAggregates.values())
-			{
-				writer.write("| " + aggregate.methodKey + " | " + aggregate.rowCount + " | "
-						+ format(aggregate.meanCostDelta()) + " | "
-						+ format(aggregate.meanPositiveTimeViolationDelta()) + " | "
-						+ format(aggregate.meanCountViolationDelta()) + " | "
-						+ format(aggregate.meanSuccessRateDelta()) + " | "
-						+ format(aggregate.meanRuntimeRatio()) + " | "
-						+ format(aggregate.passRate(aggregate.costDeadlineParetoPassRows)) + " |\n");
-			}
-			if(!blockers.isEmpty())
-			{
-				writer.write("\n## Runtime Blockers\n\n");
-				writer.write("ROSA source-compatible rows at scale 1000 are recorded as runtime-blocked, not hidden or imputed.\n");
-			}
-		}
-	}
-
-	private static Map<String, Object> aggregateMap(Map<String, Aggregate> aggregates)
-	{
-		Map<String, Object> result = new LinkedHashMap<String, Object>();
-		for(Aggregate aggregate: aggregates.values())
-		{
-			Map<String, Object> values = new LinkedHashMap<String, Object>();
-			values.put("rowCount", Integer.valueOf(aggregate.rowCount));
-			values.put("meanCostDeltaVsNosf", Double.valueOf(aggregate.meanCostDelta()));
-			values.put("meanPositiveTimeViolationDeltaVsNosf",
-					Double.valueOf(aggregate.meanPositiveTimeViolationDelta()));
-			values.put("meanCountViolationDeltaVsNosf", Double.valueOf(aggregate.meanCountViolationDelta()));
-			values.put("meanSuccessRateDeltaVsNosf", Double.valueOf(aggregate.meanSuccessRateDelta()));
-			values.put("meanRuntimeRatioVsNosf", Double.valueOf(aggregate.meanRuntimeRatio()));
-			values.put("dominancePassRate", Double.valueOf(aggregate.passRate(aggregate.dominancePassRows)));
-			values.put("costDeadlineParetoPassRate",
-					Double.valueOf(aggregate.passRate(aggregate.costDeadlineParetoPassRows)));
-			values.put("deadlineSafetyPassRate", Double.valueOf(aggregate.passRate(aggregate.deadlineSafetyPassRows)));
-			values.put("trueFailureRate", Double.valueOf(aggregate.passRate(aggregate.trueFailureRows)));
-			result.put(aggregate.methodKey, values);
-		}
-		return result;
-	}
-
-	private static List<Map<String, Object>> blockerMaps(List<BlockerRow> blockers)
-	{
-		List<Map<String, Object>> values = new ArrayList<Map<String, Object>>();
-		for(BlockerRow blocker: blockers)
-		{
-			Map<String, Object> map = new LinkedHashMap<String, Object>();
-			map.put("scale", Integer.valueOf(blocker.scale));
-			map.put("family", blocker.family);
-			map.put("seed", Long.valueOf(blocker.seed));
-			map.put("methodKey", blocker.methodKey);
-			map.put("validationStatus", blocker.validationStatus);
-			map.put("blockerReason", blocker.blockerReason);
-			values.add(map);
-		}
-		return values;
-	}
-
-	private static Map<String, Aggregate> aggregateByMethod(List<ResultRow> rows)
-	{
-		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
-		for(ResultRow row: rows)
-		{
-			addAggregate(aggregates, row.methodKey, "", -1, -1L, row);
-		}
-		return aggregates;
-	}
-
-	private static Map<String, Aggregate> aggregateByScaleAndMethod(List<ResultRow> rows)
-	{
-		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
-		for(ResultRow row: rows)
-		{
-			addAggregate(aggregates, row.scale + "|" + row.methodKey, "", row.scale, -1L, row);
-		}
-		return aggregates;
-	}
-
-	private static Map<String, Aggregate> aggregateBySeedAndMethod(List<ResultRow> rows)
-	{
-		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
-		for(ResultRow row: rows)
-		{
-			addAggregate(aggregates, row.seed + "|" + row.methodKey, "", -1, row.seed, row);
-		}
-		return aggregates;
-	}
-
-	private static Map<String, Aggregate> aggregateByFamilyAndMethod(List<ResultRow> rows)
-	{
-		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
-		for(ResultRow row: rows)
-		{
-			addAggregate(aggregates, row.family + "|" + row.methodKey, row.family, -1, -1L, row);
-		}
-		return aggregates;
-	}
-
-	private static Map<String, Aggregate> aggregateByFamilyScaleAndMethod(List<ResultRow> rows)
-	{
-		Map<String, Aggregate> aggregates = new LinkedHashMap<String, Aggregate>();
-		for(ResultRow row: rows)
-		{
-			addAggregate(aggregates, row.family + "|" + row.scale + "|" + row.methodKey,
-					row.family, row.scale, -1L, row);
-		}
-		return aggregates;
-	}
-
-	private static void addAggregate(Map<String, Aggregate> aggregates, String key, String family, int scale, long seed,
-			ResultRow row)
-	{
-		Aggregate aggregate = aggregates.get(key);
-		if(aggregate == null)
-		{
-			aggregate = new Aggregate(row.methodKey, family, scale, seed);
-			aggregates.put(key, aggregate);
-		}
-		aggregate.add(row);
-	}
-
-	private static String workloadKey(String family, int scale, long seed)
-	{
-		return family + "|" + scale + "|" + seed;
-	}
-
+    private static void validateRunMode() {
+        String mode=System.getProperty("gpops.runMode","standard");
+        boolean trace=!System.getProperty("gpops.profileDir","").isEmpty();
+        boolean mechanism=Boolean.getBoolean("gpops.mechanism");
+        if(!mode.equals("standard") && !mode.equals("overhead") && !mode.equals("mechanism"))throw new IllegalArgumentException("Unknown run mode");
+        if(trace!=!mode.equals("standard") || mechanism!=mode.equals("mechanism"))
+            throw new IllegalArgumentException("Run mode, decision trace and mechanism flags disagree");
+        if(!mode.equals("standard") && (methods.length!=1 || !methods[0].equals("gpops")))
+            throw new IllegalArgumentException("Internal profile/mechanism mode requires GPOPS alone");
+    }
+    
 	private static List<Long> seedList()
 	{
 		List<Long> values = new ArrayList<Long>();
@@ -1600,7 +1093,7 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return values;
 	}
-
+	//将规模数组转换成列表
 	private static List<Integer> scaleList()
 	{
 		List<Integer> values = new ArrayList<Integer>();
@@ -1610,7 +1103,6 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return values;
 	}
-
 	private static void writeCsvLine(BufferedWriter writer, List<String> values) throws IOException
 	{
 		for(int index = 0; index < values.size(); index++)
@@ -1623,7 +1115,6 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		writer.newLine();
 	}
-
 	private static String escapeCsv(String value)
 	{
 		if(value == null)
@@ -1636,305 +1127,147 @@ public final class Algorithm44PaperScaleMixedMainRunner
 		}
 		return value;
 	}
-
 	private static String format(double value)
 	{
 		return String.format(Locale.US, "%.10f", value);
 	}
 
-	private static final class ResultRow
+	/** 敏感性入口复用相同的工作流生成、调度和指标计算，不写主实验结果表。 */
+	// TODO [新算法接入] 09 敏感性接入：复用运行流程，将新算法的六项指标交给独立敏感性入口。
+	static void runSensitivityCase(String[] args, Path temporaryDirectory,
+			SensitivityResultConsumer consumer) throws Exception
 	{
-		private final int scale;
-		private final String family;
-		private final long seed;
-		private final Path workloadPath;
-		private final String methodKey;
-		private final int workflowCount;
-		private final int totalTaskCount;
-		private final int finishedTaskCount;
-		private final int usedVmCount;
-		private final double totalCost;
-		private final double resourceUtilization;
-		private final double timeViolationSignedRatio;
-		private final double deadlineDeviationSignedRatio;
-		private final double positiveTimeViolationRatio;
-		private final double countViolationRatio;
-		private final double successRatePercent;
-		private final long schedulingTimeTotalMs;
-		private double schedulingTimePerTaskMs;
-		private final long runtimeMs;
-		private final double correctedProxyReward;
-		private final int actionChangeCount;
-		private final int trueCostIncreaseAcceptedCount;
-		private final double avgCandidateCount;
-		private final int maxCandidateCount;
-		private final double avgFullCandidateCount;
-		private final int maxFullCandidateCount;
-		private final int prunedCandidateCount;
-		private final int dominatedCandidatePrunedCount;
-		private double costDeltaVsNosf;
-		private double resourceUtilizationDeltaVsNosf;
-		private double timeViolationDeltaVsNosf;
-		private double deadlineDeviationDeltaVsNosf;
-		private double positiveTimeViolationDeltaVsNosf;
-		private double countViolationDeltaVsNosf;
-		private double successRateDeltaVsNosf;
-		private double correctedProxyRewardDeltaVsNosf;
-		private double runtimeRatioVsNosf;
-		private boolean dominancePass;
-		private boolean costDeadlineParetoPass;
-		private boolean deadlineSafetyPass;
-		private boolean trueFailure;
-		private boolean signedOnlyRegression;
-
-		private ResultRow(String family, int scale, long seed, Path workloadPath, String methodKey, int workflowCount,
-				int totalTaskCount, int finishedTaskCount, int usedVmCount, double totalCost,
-				double resourceUtilization, double timeViolationSignedRatio, double deadlineDeviationSignedRatio,
-				double positiveTimeViolationRatio, double countViolationRatio, double successRatePercent,
-				long schedulingTimeTotalMs, long runtimeMs, double correctedProxyReward, int actionChangeCount,
-				int trueCostIncreaseAcceptedCount, double avgCandidateCount, int maxCandidateCount,
-				double avgFullCandidateCount, int maxFullCandidateCount, int prunedCandidateCount,
-				int dominatedCandidatePrunedCount)
+		parseArgs(args);//解析敏感性入口传过来的设置
+		if(seeds.length != 1 || scales.length != 1)
 		{
-			this.family = family;
-			this.scale = scale;
-			this.seed = seed;
-			this.workloadPath = workloadPath;
-			this.methodKey = methodKey;
-			this.workflowCount = workflowCount;
-			this.totalTaskCount = totalTaskCount;
-			this.finishedTaskCount = finishedTaskCount;
-			this.usedVmCount = usedVmCount;
-			this.totalCost = totalCost;
-			this.resourceUtilization = resourceUtilization;
-			this.timeViolationSignedRatio = timeViolationSignedRatio;
-			this.deadlineDeviationSignedRatio = deadlineDeviationSignedRatio;
-			this.positiveTimeViolationRatio = positiveTimeViolationRatio;
-			this.countViolationRatio = countViolationRatio;
-			this.successRatePercent = successRatePercent;
-			this.schedulingTimeTotalMs = schedulingTimeTotalMs;
-			this.schedulingTimePerTaskMs = totalTaskCount == 0 ? 0.0 : schedulingTimeTotalMs / (double)totalTaskCount;
-			this.runtimeMs = runtimeMs;
-			this.correctedProxyReward = correctedProxyReward;
-			this.actionChangeCount = actionChangeCount;
-			this.trueCostIncreaseAcceptedCount = trueCostIncreaseAcceptedCount;
-			this.avgCandidateCount = avgCandidateCount;
-			this.maxCandidateCount = maxCandidateCount;
-			this.avgFullCandidateCount = avgFullCandidateCount;
-			this.maxFullCandidateCount = maxFullCandidateCount;
-			this.prunedCandidateCount = prunedCandidateCount;
-			this.dominatedCandidatePrunedCount = dominatedCandidatePrunedCount;
+			throw new IllegalArgumentException("A sensitivity case requires one seed and one scale.");
 		}
-
-		private static ResultRow from(String family, int scale, long seed, Path workloadPath, String methodKey,
-				List<Workflow> workflows, long runtimeMs, GlobalPotentialSchedulingPolicy.Audit audit)
+		applyExperimentParameters();//把当前实验设置应用到原程序使用的公共参数中
+		OUTPUT_DIR=temporaryDirectory.resolve("run-records");
+		Files.createDirectories(OUTPUT_DIR);
+		Files.createDirectories(temporaryDirectory);//确保临时工作流目录存在
+		//创建一个文件名不重复的临时文件，保存本次实验的工作流输入
+		Path workloadPath = Files.createTempFile(temporaryDirectory, "workload-", ".dat");
+		try
 		{
-			ExperimentMetrics metrics = ExperimentMetrics.fromWorkflows(workflows);
-			DeadlineViolationMetrics deadline = DeadlineViolationMetrics.fromWorkflows(workflows, metrics);
-			double correctedProxyReward = -metrics.getTotalCost()
-					+ 10.0 * metrics.getResourceUtilization()
-					- 10000.0 * deadline.getPositiveViolationTimeRatio()
-					- 5000.0 * metrics.getViolationCount();
-			int actionChangeCount = audit == null ? 0 : audit.getActionChangeCount();
-			int trueCostIncreaseAcceptedCount = audit == null ? 0 : audit.getTrueCostIncreaseAcceptedCount();
-			double avgCandidateCount = audit == null ? 0.0 : audit.getMeanResourceCandidateCount();
-			int maxCandidateCount = audit == null ? 0 : audit.getMaxResourceCandidateCount();
-			double avgFullCandidateCount = audit == null ? 0.0 : audit.getMeanFullResourceCandidateCount();
-			int maxFullCandidateCount = audit == null ? 0 : audit.getMaxFullResourceCandidateCount();
-			int prunedCandidateCount = audit == null ? 0 : audit.getPrunedCandidateCount();
-			int dominatedCandidatePrunedCount = audit == null ? 0 : audit.getDominatedCandidatePrunedCount();
-			return new ResultRow(family, scale, seed, workloadPath, methodKey, metrics.getWorkflowCount(),
-					metrics.getTotalTaskCount(), metrics.getFinishedTaskCount(), metrics.getUsedVmCount(),
-					metrics.getTotalCost(), metrics.getResourceUtilization(), metrics.getViolationTime(),
-					metrics.getWorkflowDeviation(), deadline.getPositiveViolationTimeRatio(),
-					metrics.getViolationCount(), (1.0 - metrics.getViolationCount()) * 100.0,
-					metrics.getScheduleTimeMs(), runtimeMs, correctedProxyReward, actionChangeCount,
-					trueCostIncreaseAcceptedCount, avgCandidateCount, maxCandidateCount,
-					avgFullCandidateCount, maxFullCandidateCount, prunedCandidateCount,
-					dominatedCandidatePrunedCount);
+			//生成工作流
+			List<Workflow> workflows = generateWorkload(readMixedTemplates(), scales[0],
+					seeds[0] * 1000003L + scales[0]);
+			WorkflowDatasetIO.writeWorkflows(workloadPath, workflows);//把刚生成的工作流保存到临时文件
+			for(String methodKey: methods)//遍历本次需要运行的算法
+			{	
+				runMethod(scales[0], seeds[0], workloadPath, methodKey, consumer);
+			}
+		}
+		finally
+		{
+			Files.deleteIfExists(workloadPath);//清理这次临时工作流文件
 		}
 	}
 
-	private static final class BlockerRow
+	interface SensitivityResultConsumer
 	{
-		private final int scale;
-		private final String family;
-		private final long seed;
-		private final Path workloadPath;
-		private final String methodKey;
-		private final String validationStatus;
-		private final String blockerReason;
+		void accept(String methodKey, double[] metrics) throws IOException;
+	}
 
-		private BlockerRow(String family, int scale, long seed, Path workloadPath, String methodKey,
-				String validationStatus, String blockerReason)
+	private static void loadExistingRows(List<List<String>> rows, Set<String> completedKeys) throws IOException
+	{
+		Path csvPath = OUTPUT_DIR.resolve("algorithm44_long.csv");
+		List<String> lines = Files.exists(csvPath)?Files.readAllLines(csvPath, StandardCharsets.UTF_8):new ArrayList<String>();
+		if(Files.exists(csvPath)) {
+		if(lines.isEmpty() || !parseCsvLine(lines.get(0)).equals(COLUMNS))
+			throw new IOException("Resume requires the sealed current unified-run-v3 schema");
+		for(int index = 1; index < lines.size(); index++)
 		{
-			this.family = family;
-			this.scale = scale;
-			this.seed = seed;
-			this.workloadPath = workloadPath;
-			this.methodKey = methodKey;
-			this.validationStatus = validationStatus;
-			this.blockerReason = blockerReason;
+			if(lines.get(index).trim().isEmpty()) continue;
+			List<String> values = parseCsvLine(lines.get(index));
+			if(values.size() != COLUMNS.size()) throw new IOException("Incomplete CSV row: " + (index + 1));
+			validateStoredRow(values);
+			String key=runKey(values.get(0),Integer.parseInt(values.get(1)),Long.parseLong(values.get(2)),values.get(4));
+			if(!completedKeys.add(key))throw new IOException("Duplicate completed run: "+key);
+			rows.add(values);
+		}
+		}
+		// A record is committed before the CSV. Recover a validated orphan after interruption.
+		Path records=OUTPUT_DIR.resolve("records");
+		if(Files.isDirectory(records))try(java.util.stream.Stream<Path> paths=Files.list(records)) {
+			List<Path> files=new ArrayList<Path>();paths.filter(p -> p.toString().endsWith(".json")).forEach(files::add);
+			java.util.Collections.sort(files);
+			for(Path file:files) {
+				Map<?,?> record=(Map<?,?>)JsonSupport.parseJson(JsonSupport.readString(file));
+				List<?> raw=(List<?>)record.get("csvValues");
+				if(raw==null || raw.size()!=COLUMNS.size())throw new IOException("Unsealed run record: "+file);
+				List<String> values=new ArrayList<String>();for(Object value:raw)values.add((String)value);
+				values.set(COLUMNS.indexOf("recordSha256"),WorkloadFingerprint.fromFile(file));
+				validateStoredRow(values);
+				String key=runKey(values.get(0),Integer.parseInt(values.get(1)),Long.parseLong(values.get(2)),values.get(4));
+				if(completedKeys.add(key))rows.add(values);
+			}
 		}
 	}
 
-	private static final class Aggregate
+	private static void validateStoredRow(List<String> values) throws IOException {
+		if(!values.get(COLUMNS.indexOf("sourceSha256")).equals(RunProtocol.sourceHash())
+				|| !values.get(COLUMNS.indexOf("protocolFingerprint")).equals(configurationFingerprint())
+				|| !values.get(COLUMNS.indexOf("experimentProtocolSha256")).equals(System.getProperty("gpops.experimentProtocolSha256","development")))
+			throw new IOException("Run identity differs from this source/protocol");
+		String method=values.get(4);
+		if(!Arrays.asList(methods).contains(method))throw new IOException("Unexpected stored method");
+		String expectedVariant=method.equals("gpops")?gpopsVariant:"default";
+		if(!expectedVariant.equals(values.get(COLUMNS.indexOf("variantKey"))))throw new IOException("Stored variant differs");
+		Path file=OUTPUT_DIR.resolve(values.get(COLUMNS.indexOf("recordPath"))).normalize();
+		if(!file.toAbsolutePath().startsWith(OUTPUT_DIR.toAbsolutePath().normalize()))throw new IOException("Invalid record path");
+		if(!Files.exists(file) || !WorkloadFingerprint.fromFile(file).equals(values.get(COLUMNS.indexOf("recordSha256"))))
+			throw new IOException("Record checksum mismatch: "+file);
+		Map<?,?> record=(Map<?,?>)JsonSupport.parseJson(JsonSupport.readString(file));
+		List<String> withoutHash=new ArrayList<String>(values);withoutHash.set(COLUMNS.indexOf("recordSha256"),"");
+		if(!withoutHash.equals(record.get("csvValues")) || !COLUMNS.equals(record.get("csvColumns")) || !"complete".equals(record.get("status")))
+			throw new IOException("CSV disagrees with sealed run record");
+		Path input=Paths.get(values.get(3));
+		if(Files.exists(input) && !RunProtocol.sealInput(input).equals(values.get(COLUMNS.indexOf("inputSha256"))))
+			throw new IOException("Stored input checksum mismatch");
+	}
+
+	private static void validateResumedInput(List<List<String>> rows,int scale,long seed,String method,Path input) throws IOException {
+		String expected=RunProtocol.sealInput(input);
+		for(List<String> row:rows)if(Integer.parseInt(row.get(1))==scale && Long.parseLong(row.get(2))==seed && row.get(4).equals(method)) {
+			if(!expected.equals(row.get(COLUMNS.indexOf("inputSha256"))))throw new IOException("Regenerated paired input differs from stored record");
+			return;
+		}
+		throw new IOException("Missing supposedly complete row");
+	}
+
+	private static List<String> parseCsvLine(String line) throws IOException
 	{
-		private final String methodKey;
-		private final String family;
-		private final int scale;
-		private final long seed;
-		private int rowCount;
-		private double totalCost;
-		private double resourceUtilization;
-		private double timeViolation;
-		private double positiveTimeViolation;
-		private double countViolation;
-		private double successRate;
-		private double costDelta;
-		private double costDeltaSq;
-		private double resourceUtilizationDelta;
-		private double positiveTimeViolationDelta;
-		private double timeViolationDelta;
-		private double countViolationDelta;
-		private double successRateDelta;
-		private double correctedProxyRewardDelta;
-		private double runtimeMs;
-		private double runtimeMsSq;
-		private double schedulingTimeTotalMs;
-		private double schedulingTimePerTaskMs;
-		private double runtimeRatio;
-		private int dominancePassRows;
-		private int costDeadlineParetoPassRows;
-		private int deadlineSafetyPassRows;
-		private int trueFailureRows;
-		private int signedOnlyRegressionRows;
-		private int actionChangeCountTotal;
-		private int trueCostIncreaseAcceptedCountTotal;
-		private double avgCandidateCount;
-		private int maxCandidateCount;
-		private double avgFullCandidateCount;
-		private int maxFullCandidateCount;
-		private int prunedCandidateCountTotal;
-		private int dominatedCandidatePrunedCountTotal;
-
-		private Aggregate(String methodKey, String family, int scale, long seed)
+		List<String> values = new ArrayList<String>();
+		StringBuilder cell = new StringBuilder();
+		boolean quoted = false;
+		for(int index = 0; index < line.length(); index++)
 		{
-			this.methodKey = methodKey;
-			this.family = family;
-			this.scale = scale;
-			this.seed = seed;
-		}
-
-		private void add(ResultRow row)
-		{
-			rowCount++;
-			totalCost += row.totalCost;
-			resourceUtilization += row.resourceUtilization;
-			timeViolation += row.timeViolationSignedRatio;
-			positiveTimeViolation += row.positiveTimeViolationRatio;
-			countViolation += row.countViolationRatio;
-			successRate += row.successRatePercent;
-			costDelta += row.costDeltaVsNosf;
-			costDeltaSq += row.costDeltaVsNosf * row.costDeltaVsNosf;
-			resourceUtilizationDelta += row.resourceUtilizationDeltaVsNosf;
-			positiveTimeViolationDelta += row.positiveTimeViolationDeltaVsNosf;
-			timeViolationDelta += row.timeViolationDeltaVsNosf;
-			countViolationDelta += row.countViolationDeltaVsNosf;
-			successRateDelta += row.successRateDeltaVsNosf;
-			correctedProxyRewardDelta += row.correctedProxyRewardDeltaVsNosf;
-			runtimeMs += row.runtimeMs;
-			runtimeMsSq += row.runtimeMs * (double)row.runtimeMs;
-			schedulingTimeTotalMs += row.schedulingTimeTotalMs;
-			schedulingTimePerTaskMs += row.schedulingTimePerTaskMs;
-			runtimeRatio += row.runtimeRatioVsNosf;
-			if(row.dominancePass)
+			char c = line.charAt(index);
+			if(c == '"')
 			{
-				dominancePassRows++;
+				if(quoted && index + 1 < line.length() && line.charAt(index + 1) == '"')
+				{
+					cell.append('"');
+					index++;
+				}
+				else quoted = !quoted;
 			}
-			if(row.costDeadlineParetoPass)
+			else if(c == ',' && !quoted)
 			{
-				costDeadlineParetoPassRows++;
+				values.add(cell.toString());
+				cell.setLength(0);
 			}
-			if(row.deadlineSafetyPass)
-			{
-				deadlineSafetyPassRows++;
-			}
-			if(row.trueFailure)
-			{
-				trueFailureRows++;
-			}
-			if(row.signedOnlyRegression)
-			{
-				signedOnlyRegressionRows++;
-			}
-			actionChangeCountTotal += row.actionChangeCount;
-			trueCostIncreaseAcceptedCountTotal += row.trueCostIncreaseAcceptedCount;
-			avgCandidateCount += row.avgCandidateCount;
-			maxCandidateCount = Math.max(maxCandidateCount, row.maxCandidateCount);
-			avgFullCandidateCount += row.avgFullCandidateCount;
-			maxFullCandidateCount = Math.max(maxFullCandidateCount, row.maxFullCandidateCount);
-			prunedCandidateCountTotal += row.prunedCandidateCount;
-			dominatedCandidatePrunedCountTotal += row.dominatedCandidatePrunedCount;
+			else cell.append(c);
 		}
+		if(quoted) throw new IOException("Incomplete quoted CSV field");
+		values.add(cell.toString());
+		return values;
+	}
 
-		private List<String> toCsv()
-		{
-			return Arrays.asList(methodKey, String.valueOf(rowCount), format(meanCostDelta()),
-					format(stdCostDelta()), format(meanResourceUtilizationDelta()),
-					format(meanPositiveTimeViolationDelta()), format(meanTimeViolationDelta()),
-					format(meanCountViolationDelta()), format(meanSuccessRateDelta()),
-					format(meanCorrectedProxyRewardDelta()), format(meanRuntimeRatio()),
-					String.valueOf(dominancePassRows), String.valueOf(costDeadlineParetoPassRows),
-					String.valueOf(deadlineSafetyPassRows), String.valueOf(trueFailureRows),
-					format(passRate(dominancePassRows)), format(passRate(costDeadlineParetoPassRows)),
-					format(passRate(deadlineSafetyPassRows)), format(passRate(trueFailureRows)));
-		}
-
-		private double denominator()
-		{
-			return Math.max(1.0, rowCount);
-		}
-
-		private double meanAvgCandidateCount()
-		{
-			return avgCandidateCount / denominator();
-		}
-
-		private double meanAvgFullCandidateCount()
-		{
-			return avgFullCandidateCount / denominator();
-		}
-
-		private double meanTotalCost() { return totalCost / denominator(); }
-		private double meanResourceUtilization() { return resourceUtilization / denominator(); }
-		private double meanTimeViolation() { return timeViolation / denominator(); }
-		private double meanPositiveTimeViolation() { return positiveTimeViolation / denominator(); }
-		private double meanCountViolation() { return countViolation / denominator(); }
-		private double meanSuccessRate() { return successRate / denominator(); }
-		private double meanCostDelta() { return costDelta / denominator(); }
-		private double meanResourceUtilizationDelta() { return resourceUtilizationDelta / denominator(); }
-		private double meanPositiveTimeViolationDelta() { return positiveTimeViolationDelta / denominator(); }
-		private double meanTimeViolationDelta() { return timeViolationDelta / denominator(); }
-		private double meanCountViolationDelta() { return countViolationDelta / denominator(); }
-		private double meanSuccessRateDelta() { return successRateDelta / denominator(); }
-		private double meanCorrectedProxyRewardDelta() { return correctedProxyRewardDelta / denominator(); }
-		private double meanRuntimeMs() { return runtimeMs / denominator(); }
-		private double meanSchedulingTimeTotalMs() { return schedulingTimeTotalMs / denominator(); }
-		private double meanSchedulingTimePerTaskMs() { return schedulingTimePerTaskMs / denominator(); }
-		private double meanRuntimeRatio() { return runtimeRatio / denominator(); }
-		private double passRate(int rows) { return rows / denominator(); }
-
-		private double stdCostDelta()
-		{
-			double mean = meanCostDelta();
-			return Math.sqrt(Math.max(0.0, costDeltaSq / denominator() - mean * mean));
-		}
-
-		private double stdRuntimeMs()
-		{
-			double mean = meanRuntimeMs();
-			return Math.sqrt(Math.max(0.0, runtimeMsSq / denominator() - mean * mean));
-		}
+	private static String runKey(String family, int scale, long seed, String methodKey)
+	{
+		return family + "|" + seed + "|" + scale + "|" + methodKey;
 	}
 }

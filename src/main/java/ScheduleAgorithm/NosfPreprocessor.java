@@ -57,7 +57,7 @@ public class NosfPreprocessor
 					else
 					{
 						int tempDataArrival = parentConWTask.getWTask().getRealFinishTime()
-								+ parentConWTask.getDataSize()/StaticfinalTags.bandwidth;
+								+ ScheduleAgorithm.TransferModel.seconds(parentConWTask.getDataSize());
 						if(tempDataArrival > maxDataArrival)
 						{
 							maxDataArrival = tempDataArrival;
@@ -188,7 +188,7 @@ public class NosfPreprocessor
 						if(sucessorConn.getWTask().getLeastFinishTime() != -1)
 						{
 							int tempLeastFT = sucessorConn.getWTask().getLeastStartTime()
-									- sucessorConn.getDataSize()/StaticfinalTags.bandwidth;
+									- ScheduleAgorithm.TransferModel.seconds(sucessorConn.getDataSize());
 							if(tempLeastFT < leastFinishTime)
 							{
 								leastFinishTime = tempLeastFT;
@@ -250,7 +250,7 @@ public class NosfPreprocessor
 						if(parentConn.getWTask().getEarliestStartTime() != -1)
 						{
 							int tempEarliestST = parentConn.getWTask().getEarliestFinishTime()
-									+ parentConn.getDataSize()/StaticfinalTags.bandwidth;
+									+ ScheduleAgorithm.TransferModel.seconds(parentConn.getDataSize());
 							if(tempEarliestST > earliestStartTime)
 							{
 								earliestStartTime = tempEarliestST;
@@ -315,7 +315,7 @@ public class NosfPreprocessor
 						if(conWTask.getWTask().getPCPNum() == -1)
 						{
 							int dataArrivalTime = conWTask.getWTask().getEarliestFinishTime()
-									+ conWTask.getDataSize()/StaticfinalTags.bandwidth;
+									+ ScheduleAgorithm.TransferModel.seconds(conWTask.getDataSize());
 							if(dataArrivalTime > maxCPdataArrivalTime)
 							{
 								maxCPdataArrivalTime = dataArrivalTime;
@@ -342,7 +342,7 @@ public class NosfPreprocessor
 					if(conWTask.getWTask().getPCPNum() == -1)
 					{
 						int dataArivalTime = conWTask.getWTask().getEarliestFinishTime()
-								+ conWTask.getDataSize()/StaticfinalTags.bandwidth;
+								+ ScheduleAgorithm.TransferModel.seconds(conWTask.getDataSize());
 						if(dataArivalTime > maxCPdataArrivalTime)
 						{
 							tempCPTask = conWTask.getWTask();

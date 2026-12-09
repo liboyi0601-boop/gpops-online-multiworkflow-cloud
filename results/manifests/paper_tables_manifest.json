@@ -1,154 +1,128 @@
 {
-  "status": "lightweight-paper-artifact-manifest",
-  "generatedAtUtc": "2026-06-19T07:41:20.847575+00:00",
-  "repository": "liboyi0601-boop/gpops-online-multiworkflow-cloud",
-  "branchAtGeneration": "codex/paper-scale-artifact-tables",
-  "headCommitAtGeneration": "679a7d99ede200f65fb94491d8f24d7aeb0599b4",
-  "javaVersion": "openjdk version \"26\" 2026-03-17",
-  "pythonVersion": "3.14.3",
-  "paperTablesDirectory": "results/paper_tables",
-  "committedArtifactPolicy": {
-    "include": [
-      "source code",
-      "experiment scripts",
-      "documentation",
-      "lightweight paper tables",
-      "result manifests"
+  "evaluatedSourceSha256": "d564658ec2388ed3484a0acb2dfdbd157c2ac91f3f4d6acdbe15a59367c572c8",
+  "evaluatedProtocolSha256": "7e0b96098655eeb8519c20d1320270d7c02332f744b174bff4625559480793a2",
+  "validatedSimulationRuns": 2001,
+  "main": {
+    "methods": [
+      "nosf",
+      "rmws",
+      "gpops",
+      "smwdsa"
     ],
-    "exclude": [
-      "transient workload .dat",
-      "raw algorithm44_long.csv",
-      "runtime logs",
-      "build outputs",
-      "full intermediate experiment directories"
-    ]
+    "casesPerMethod": 60,
+    "mainRunCount": 240,
+    "additionalComparison": "rmws-published"
   },
-  "paperExperimentSummary": {
-    "status": "paper-table-summary-generated",
-    "resultDirectories": [
-      "results/paper_ablation",
-      "results/paper_arrival_sensitivity/lambda-0.05",
-      "results/paper_arrival_sensitivity/lambda-0.10",
-      "results/paper_arrival_sensitivity/lambda-0.40",
-      "results/paper_arrival_sensitivity/lambda-0.80",
-      "results/paper_main_rmws_scale_mixed",
-      "results/paper_sensitivity_full/alpha/alpha-0.10",
-      "results/paper_sensitivity_full/alpha/alpha-0.15",
-      "results/paper_sensitivity_full/alpha/alpha-0.25",
-      "results/paper_sensitivity_full/alpha/alpha-0.30",
-      "results/paper_sensitivity_full/alpha/alpha-0.35",
-      "results/paper_sensitivity_full/alpha/alpha-0.40",
-      "results/paper_sensitivity_full/alpha/alpha-0.45",
-      "results/paper_sensitivity_full/alpha/alpha-0.50",
-      "results/paper_sensitivity_full/beta/beta-0.10",
-      "results/paper_sensitivity_full/beta/beta-0.15",
-      "results/paper_sensitivity_full/beta/beta-0.25",
-      "results/paper_sensitivity_full/beta/beta-0.30",
-      "results/paper_sensitivity_full/beta/beta-0.35",
-      "results/paper_sensitivity_full/beta/beta-0.40",
-      "results/paper_sensitivity_full/beta/beta-0.45",
-      "results/paper_sensitivity_full/beta/beta-0.50",
-      "results/paper_sensitivity_full/gamma/gamma-2",
-      "results/paper_sensitivity_full/gamma/gamma-3",
-      "results/paper_sensitivity_full/gamma/gamma-5",
-      "results/paper_sensitivity_full/gamma/gamma-6",
-      "results/paper_sensitivity_full/gamma/gamma-7",
-      "results/paper_sensitivity_full/gamma/gamma-8"
-    ],
-    "rowCount": 1143,
-    "performanceClaim": false,
-    "officialRosaReproduction": false,
-    "officialIcPcpd2Reproduction": false,
-    "strictExcludedFromComponentAblation": true,
-    "familyStressIncluded": false,
-    "familyStressStatus": "optional-appendix-or-reviewer-response-only",
-    "sensitivityAnchorsFromMainMixed": {
-      "executionVarianceAlpha": "0.20",
-      "transferVarianceBeta": "0.20",
-      "deadlineFactorGamma": "4.0",
-      "arrivalLambda": "0.20"
-    },
-    "statisticalTests": "paired t normal approximation, Wilcoxon signed-rank normal approximation, and sign test using Python standard library"
-  },
-  "fileCount": 14,
+  "archivedJavaVersion": "openjdk version \"17.0.8.1\" 2023-08-24",
+  "archivedPlatform": "macOS-26.5.2-arm64-arm-64bit",
   "files": [
     {
-      "path": "results/paper_tables/paper_experiment_summary.json",
-      "sha256": "f6d17fb7e6568d6a3ca37b0424f2f1b8ef99010d15fa0eca39cf0a697b75a7d5",
-      "bytes": 2137
-    },
-    {
-      "path": "results/paper_tables/paper_experiment_summary.md",
-      "sha256": "740d5a4fb3f41f19ea91391ea50ddfed0d40f9633ce4a5240e8a0cfbda978ed7",
-      "bytes": 505
-    },
-    {
       "path": "results/paper_tables/table_ablation.csv",
-      "sha256": "97de81fc6d6809161ac89e039890ffcde3e83dfeaa9e7100ac54c47d2fa7d04f",
-      "bytes": 9008
+      "sha256": "d29d79b70a9aa282934d1aeb999bd61c263c9620cc3942faa8eba0ea49d3fba3",
+      "bytes": 15257
     },
     {
       "path": "results/paper_tables/table_arrival_sensitivity.csv",
-      "sha256": "8a1c1d13c430b0f5f3e7ccd91a0f535679eeb9cde856a79f87e1e2bb12d2299c",
-      "bytes": 66446
+      "sha256": "de897201fce5180ddf9e477ddb6cb6f0e0b6db2c55b60b78461093bba080067a",
+      "bytes": 51992
+    },
+    {
+      "path": "results/paper_tables/table_cost_gate.csv",
+      "sha256": "fd70edc3f9b4eb19df37954dd192a3428f759d52a52dc20ae3826dc51c0dd029",
+      "bytes": 7142
+    },
+    {
+      "path": "results/paper_tables/table_environment_by_scale.csv",
+      "sha256": "976b99be2b36099fabe1d6c02e812c0be66c0baeb96eb9dc4ebb0c4394abaa2c",
+      "bytes": 554169
+    },
+    {
+      "path": "results/paper_tables/table_flows.csv",
+      "sha256": "18e9349c1eb517d87f5eeaaac90caf2b482c90d0970183e93400a19e63da908e",
+      "bytes": 10819
     },
     {
       "path": "results/paper_tables/table_main_by_scale.csv",
-      "sha256": "2a29dde129156627db67afcc5fefcf8dcc5f4c25adddfc57661bcef70cb361af",
-      "bytes": 36570
+      "sha256": "c40ee8d1dcf83e8c7944aa584aa6339de306c60004ec0144f5c97339e6cb80fa",
+      "bytes": 61149
     },
     {
       "path": "results/paper_tables/table_main_overall.csv",
-      "sha256": "ecc451830cec301c89ce1f5e7872b783c717da461696775c80dd7fd1613993aa",
-      "bytes": 9066
+      "sha256": "761f2c709e24a473dda985eb79539433c2ce7f582a3e88e7eb081433803b406d",
+      "bytes": 19537
     },
     {
-      "path": "results/paper_tables/table_nosf_style.csv",
-      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "bytes": 0
+      "path": "results/paper_tables/table_mechanism.csv",
+      "sha256": "deffebd19dda9730c69d83c1f054a1cc0d29edc311a9b6d3d771cbde31a323b0",
+      "bytes": 3991
     },
     {
-      "path": "results/paper_tables/table_runtime.csv",
-      "sha256": "bd39b66cf134264e3885e0cc428bc3f1db250e66b04208596aeccbb55fd23963",
-      "bytes": 44124
+      "path": "results/paper_tables/table_overhead.csv",
+      "sha256": "319c142e755d6770134c51452670a77bc56e3db5ee24af8d21b2e3e6964d8f58",
+      "bytes": 13185
+    },
+    {
+      "path": "results/paper_tables/table_rmws_comparison.csv",
+      "sha256": "1acc8fee15342d30001b66b53584a107d6dac8173e3260b1cc3b3cf1cee3b923",
+      "bytes": 41617
     },
     {
       "path": "results/paper_tables/table_sensitivity_alpha.csv",
-      "sha256": "8586fb931a743fc44e7dba68f3ccfa6e430aa8427b2639550aa14c51b02f5075",
-      "bytes": 118964
+      "sha256": "fd73f6303eaf42784bb86bf986fab9a0277e81df41d5a5999e19a81d3fefefc3",
+      "bytes": 91785
     },
     {
       "path": "results/paper_tables/table_sensitivity_beta.csv",
-      "sha256": "cd3e7c4216d337282d541c2d0d0deafd6cea7191062a0668afc4472b9bdc4647",
-      "bytes": 118856
+      "sha256": "f8b19d48c5a438370f258a9b173d74906dea7d12b9411a32774e14c709a271fa",
+      "bytes": 91904
     },
     {
       "path": "results/paper_tables/table_sensitivity_gamma.csv",
-      "sha256": "05f0381b989a65238db75fafa90a4e8caa4f18cfe375b581a20891f6955b0fbb",
-      "bytes": 92710
-    },
-    {
-      "path": "results/paper_tables/table_sign_test.csv",
-      "sha256": "3df76c61bfbe718a5e9cb287363a27f8e4115a95c986c0ab3e013f8a729184d9",
-      "bytes": 3120
+      "sha256": "e5e0d6e17c5cfb277c25f943a21beba3f2ce06a7cff2c18b34beab90e8458b94",
+      "bytes": 71907
     },
     {
       "path": "results/paper_tables/table_statistical_tests.csv",
-      "sha256": "3df76c61bfbe718a5e9cb287363a27f8e4115a95c986c0ab3e013f8a729184d9",
-      "bytes": 3120
+      "sha256": "87c651fe0ba7617673d364cfa4d0996119d2122f8d8d6b688e4fb9991b344cc4",
+      "bytes": 226500
     },
     {
-      "path": "results/paper_tables/table_strict_diagnostic.csv",
-      "sha256": "d55f4a56f4082dcc1b5b756cbc37b52d6a904716b282d86fc33dbcc1590b3a7d",
-      "bytes": 12294
+      "path": "results/paper_tables/table_weights.csv",
+      "sha256": "40a370a9636aeedbab0b716bae775ae5bd355e23972111685de4d8a6a3e97a7a",
+      "bytes": 62178
+    },
+    {
+      "path": "results/figures/main-scale.png",
+      "sha256": "1fa4359350a5dd20d35bbac91e6d40984a5f74c223d419cf617e84b994696b5f",
+      "bytes": 235477
+    },
+    {
+      "path": "results/supplement/opportunity-by-seed.csv",
+      "sha256": "2d4f2a26faf943f283b0d495b645dd7a1c05b99463f2463fb89fa413dcc86c5e",
+      "bytes": 4068
+    },
+    {
+      "path": "results/supplement/opportunity-replays.csv",
+      "sha256": "417ea6c92293d1fb626b5b0e2153c81a09749e6315b01d82c149ab24332ff454",
+      "bytes": 1054
+    },
+    {
+      "path": "results/supplement/timing-by-arrival-rate.csv",
+      "sha256": "74467a019879373cfb580c25fd8151eced3238e4fc7e9f1e31e5cca8be804795",
+      "bytes": 2568
+    },
+    {
+      "path": "results/supplement/timing-by-scale.csv",
+      "sha256": "c629eed2aa5185b8efcbe1a482b1049da98f87fcde28087e103313b31bac4e1a",
+      "bytes": 4780
+    },
+    {
+      "path": "results/supplement/timing-controlled.csv",
+      "sha256": "ebebb55ea87a14b111387e5bb51192e74131010d3d8a46496a1b2b7ec90846ba",
+      "bytes": 10393
     }
   ],
-  "claimBoundary": {
-    "performanceClaim": false,
-    "officialRosaReproduction": false,
-    "officialIcPcpd2Reproduction": false,
-    "rmwsStyleSourceCompatible": true,
-    "familyStressIncluded": false,
-    "familyStressStatus": "optional-appendix-or-reviewer-response-only"
+  "supplementalResults": {
+    "timing-and-mechanism": "Separate supplementary experiments; see the results index for their scope."
   }
 }

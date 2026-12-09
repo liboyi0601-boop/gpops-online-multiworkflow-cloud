@@ -1,3 +1,8 @@
 # Keep artifact checksums stable across checkouts.
 results/paper_tables/** text eol=lf
 results/manifests/** text eol=lf
+
+# The archived Java source hash uses LF line endings.
+src/** text eol=lf
+data/templates/xml/** text eol=lf
+results/supplement/** text eol=lf
