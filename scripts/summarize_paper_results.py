@@ -505,7 +505,7 @@ def parse_args(argv):
     parser.add_argument("--family", action="append", default=[], help="Family stress result root.")
     parser.add_argument("--arrival", action="append", default=[], help="Arrival sensitivity result root.")
     parser.add_argument("--nosf-style", action="append", default=[], help="NOSF-style result root.")
-    parser.add_argument("--output", default="results/paper_tables", help="Output directory for paper tables.")
+    parser.add_argument("--output", default="outputs/paper_tables", help="Output directory for generated tables.")
     args = parser.parse_args(argv)
     paths = []
     paths.extend(args.paths)

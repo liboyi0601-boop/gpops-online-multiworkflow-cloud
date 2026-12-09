@@ -17,8 +17,6 @@ Default settings:
 - execution variance: `0.2`
 - transfer variance: `0.2`
 
-Outputs are written to `results/main_mixed_scale/`.
-
 The paper-scale entrypoint writes to `results/paper_main_rmws_scale_mixed/`.
 
 ## NOSF-Style Medium/Large Validation
@@ -54,6 +52,8 @@ be audited separately:
 scripts/run_strict_diagnostic.sh
 ```
 
+The diagnostic runs NOSF and full GPOPS on each matched case before the strict
+variant, which preserves the runner's cost and timing references.
 The strict diagnostic defaults to scales `100,200` and applies a 30-minute
 row-level timeout.  Timeout rows are recorded in `runtime_blockers.csv` with
 `blockerReason=strict-runtime-prohibitive`.
@@ -108,7 +108,7 @@ Runs lambda values `0.05,0.10,0.20,0.40,0.80` at scales `200,500`.
 python3 scripts/summarize_paper_results.py
 ```
 
-Writes tables to `results/paper_tables/`, including main, NOSF-style,
+Writes tables to `outputs/paper_tables/`, including main, NOSF-style,
 sensitivity, ablation, arrival sensitivity, runtime, and paired sign-test
 summaries.  Family stress is included only if a family-stress input directory is
 provided.
@@ -122,7 +122,7 @@ python3 scripts/summarize_paper_results.py \
   --sensitivity-gamma results/paper_sensitivity_full/gamma \
   --ablation results/paper_ablation \
   --arrival results/paper_arrival_sensitivity \
-  --output results/paper_tables
+  --output outputs/paper_tables
 ```
 
 To include optional family-stress tables, add

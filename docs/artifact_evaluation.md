@@ -1,58 +1,41 @@
-# Artifact Evaluation Checklist
+# Artifact walkthrough
 
-Status: paper-scale experiment artifact candidate.  The scripts regenerate the
-main clean GPOPS comparison, NOSF-style validation, ablation, sensitivity,
-arrival sensitivity, optional family stress, and paper-table outputs.  The
-repository should not be advertised as a complete official-baseline artifact
-until public release and dataset-source notes are finalized.
+The public artifact contains the scheduler, simulator, workload generator,
+experiment scripts, and archived aggregate tables. It supports a three-method
+comparison of NOSF, RMWS-style, and GPOPS using the same simulator. The
+[baseline guide](baselines.md) describes each implementation's scope.
 
-## Requirements
+## Smoke test
 
-- Java 8-compatible compiler or newer JDK
-- Python 3 for result summarization
-- POSIX shell
+Run these commands from the repository root with Bash, JDK 17, and Python 3 installed.
 
-## Commands
+~~~bash
+bash scripts/run_smoke.sh
+python3 scripts/summarize_results.py outputs/smoke
+~~~
 
-```bash
-scripts/build.sh
-scripts/run_smoke.sh
-scripts/run_paper_main_rmws_scale_mixed.sh
-scripts/run_nosf_style_validation.sh
-scripts/run_ablation_paper.sh
-scripts/run_sensitivity_full.sh
-scripts/run_arrival_sensitivity.sh
-python3 scripts/summarize_paper_results.py
-scripts/run_ablation.sh
-scripts/run_sensitivity.sh
-python3 scripts/summarize_results.py results/main_mixed_scale
-```
+The test runs one workload with 30 workflows and seed 311 across all three
+methods. It checks the output files, method keys, row count, and finiteness of
+cost, violation ratios, and timing. The expected final smoke-test message is
+`Smoke passed: 3 rows`.
 
-`scripts/run_family_stress.sh` is intentionally optional appendix /
-reviewer-response evidence, not part of the default paper-table run.
+| Output under `outputs/smoke/` | What to check |
+| --- | --- |
+| `algorithm44_long.csv` | Three rows with one row per method for the matched workload |
+| `algorithm44_method_summary.csv` | Method names and aggregate metrics |
+| `algorithm44_summary.json` | Run settings and method row counts |
 
-## Expected Outputs
+Timing depends on the machine and runtime environment. The smoke test checks
+that the pipeline executes and produces interpretable output.
 
-- `algorithm44_long.csv`
-- `algorithm44_method_summary.csv`
-- `algorithm44_scale_summary.csv`
-- `algorithm44_seed_summary.csv`
-- `algorithm44_pareto_label_summary.csv`
-- `algorithm44_runtime_summary.csv`
-- `algorithm44_summary.json`
+## Archived results
 
-## Claim Verification
+Check the bundled table hashes from the repository root.
 
-Use `PositiveTimeViolation`, `CountViolation`, `SuccessRate`, and cost deltas in
-`algorithm44_method_summary.csv`.  Runtime overhead is reported separately and
-should be interpreted as a limitation.
+~~~bash
+shasum -a 256 -c results/manifests/artifact_checksums.sha256
+~~~
 
-The default main methods are NOSF, RMWS-style, and GPOPS.  ROSA-style and
-IC-PCPD2-style adapters are diagnostic only and should not be treated as
-official reproduced baselines.
-
-## Cleaning
-
-```bash
-scripts/clean_outputs.sh
-```
+The [results index](../results/README.md) explains which studies are represented
+in the archive. The [reproduction guide](reproducibility.md) gives the commands
+and output locations for a fresh run.

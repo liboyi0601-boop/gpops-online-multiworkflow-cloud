@@ -1,160 +1,69 @@
-# Reproducibility
+# Reproduce the public experiments
 
-Run all commands from the repository root.
+Run the commands below from the repository root using Bash, a JDK, and Python 3.
+GitHub Actions uses JDK 17. Start with the [smoke test](artifact_evaluation.md#smoke-test)
+to check your installation. The full comparison covers six scales and ten seeds
+and can take substantially longer.
 
-## Build
+## Main comparison
 
-```bash
-scripts/build.sh
-```
+~~~bash
+bash scripts/run_paper_main_rmws_scale_mixed.sh
+~~~
 
-## Smoke
+The runner uses workflow counts of 30, 50, 100, 200, 500, and 1,000. Each
+scale–seed workload is evaluated under NOSF, RMWS-style, and GPOPS. See
+[experiment settings](experiments.md#main-mixed-scale-experiment) for
+the parameters and seed list.
 
-```bash
-scripts/run_smoke.sh
-```
+Default results are written to `results/paper_main_rmws_scale_mixed/`. The runner
+accepts an output directory as its first argument and resumes existing runs in
+that directory. Use a fresh directory for a fresh run.
 
-## Main Mixed-Scale Experiment
+| Run file | Contents |
+| --- | --- |
+| `algorithm44_long.csv` | One row per method, workflow count, and seed |
+| `algorithm44_method_summary.csv` | Summaries grouped by method |
+| `algorithm44_scale_summary.csv` | Summaries grouped by method and workflow count |
+| `algorithm44_seed_summary.csv` | Summaries grouped by method and seed |
+| `algorithm44_runtime_summary.csv` | Timing and runtime ratios |
+| `algorithm44_summary.json` | Run settings and completion counts |
 
-```bash
-scripts/run_main_mixed_scale.sh
-```
+## Additional experiments
 
-This is the main clean script for NOSF, RMWS-style, and GPOPS.  It is a
-paper-scale regeneration entrypoint, not a quick unit test; runtime depends on
-CPU load and Java VM warmup.
+| Study | Command | Default run directory |
+| --- | --- | --- |
+| Component ablation | `bash scripts/run_ablation_paper.sh` | `results/paper_ablation/` |
+| Execution-time sensitivity | `bash scripts/run_sensitivity_full.sh alpha` | `results/paper_sensitivity_full/alpha/` |
+| Transfer-size sensitivity | `bash scripts/run_sensitivity_full.sh beta` | `results/paper_sensitivity_full/beta/` |
+| Deadline-factor sensitivity | `bash scripts/run_sensitivity_full.sh gamma` | `results/paper_sensitivity_full/gamma/` |
+| Arrival-rate sensitivity | `bash scripts/run_arrival_sensitivity.sh` | `results/paper_arrival_sensitivity/` |
+| NOSF-style validation | `bash scripts/run_nosf_style_validation.sh` | `results/paper_nosf_style_medium1000/` and `results/paper_nosf_style_large200/` |
+| Strict-mode timing diagnostic | `bash scripts/run_strict_diagnostic.sh` | `results/paper_strict_diagnostic/` |
+| Optional single-family stress test | `bash scripts/run_family_stress.sh` | `results/paper_family_stress/` |
 
-The paper-scale artifact entrypoint with the publication output directory is:
+The ablation and strict-mode scripts write their generated tables under
+`tables/` in their respective run directories. The bounded
+`scripts/run_ablation.sh` and `scripts/run_sensitivity.sh` commands exercise
+smaller grids. See [the experiment settings](experiments.md) for which variants
+and workloads each script uses.
 
-```bash
-scripts/run_paper_main_rmws_scale_mixed.sh
-```
+## Rebuild the summary tables
 
-## NOSF-Style Medium/Large Validation
+After producing the run CSVs, aggregate the available experiment directories.
 
-```bash
-scripts/run_nosf_style_validation.sh
-```
+~~~bash
+python3 scripts/summarize_paper_results.py --output outputs/paper_tables
+~~~
 
-This writes `results/paper_nosf_style_medium1000/` and
-`results/paper_nosf_style_large200/`.  The exact template files are recorded in
-`template_manifest.csv`.
+Without input arguments, the script scans the default run directories. Use
+`--help` for options to select specific inputs. The aggregate tables written
+under `outputs/paper_tables/` are separate from the
+[archived tables](../results/README.md). Timing comparisons require comparable
+hardware and runtime conditions.
 
-## Bounded Ablation
+## Remove local build products
 
-```bash
-scripts/run_ablation.sh
-```
-
-The ablation script runs a smaller fixed grid over GPOPS component variants:
-strict mode, no committed-cost term, no positive-risk term, no successor
-critical-path term, no resource-opportunity term, and no paid-residual reuse
-term.
-
-For the paper-scale ablation grid:
-
-```bash
-scripts/run_ablation_paper.sh
-```
-
-The paper-scale component ablation excludes `global-potential-strict` from
-`component_ablation_summary.csv`.  Strict mode is a conservative diagnostic
-variant, not the proposed method.  Its large-scale runtime overhead is audited
-separately:
-
-```bash
-scripts/run_strict_diagnostic.sh
-```
-
-The strict diagnostic uses a 30-minute row-level timeout and writes
-`runtime_blockers.csv` rows with
-`blockerReason=strict-runtime-prohibitive` instead of stopping the full
-supplementary pipeline.
-
-## Bounded Sensitivity
-
-```bash
-scripts/run_sensitivity.sh
-```
-
-The sensitivity script runs bounded sweeps for deadline factor, execution-time
-variance, transfer-size variance, and arrival intensity.  Transfer variance is
-applied to generated dependency-edge data sizes before the transient workload is
-written.
-
-For the paper-scale sensitivity grid and supplementary arrival sweep:
-
-```bash
-scripts/run_sensitivity_full.sh
-scripts/run_arrival_sensitivity.sh
-```
-
-To run a single sensitivity axis:
-
-```bash
-scripts/run_sensitivity_full.sh gamma
-scripts/run_sensitivity_full.sh alpha
-scripts/run_sensitivity_full.sh beta
-```
-
-For optional single-family stress tests:
-
-```bash
-scripts/run_family_stress.sh
-```
-
-This is appendix / reviewer-response evidence.  It is not required for the
-default mixed-workload paper-table package.
-
-## Summarize
-
-```bash
-python3 scripts/summarize_results.py results/main_mixed_scale
-```
-
-After paper-scale runs complete:
-
-```bash
-python3 scripts/summarize_paper_results.py
-```
-
-Explicit-input form:
-
-```bash
-python3 scripts/summarize_paper_results.py \
-  --main results/paper_main_rmws_scale_mixed \
-  --sensitivity-alpha results/paper_sensitivity_full/alpha \
-  --sensitivity-beta results/paper_sensitivity_full/beta \
-  --sensitivity-gamma results/paper_sensitivity_full/gamma \
-  --ablation results/paper_ablation \
-  --arrival results/paper_arrival_sensitivity \
-  --output results/paper_tables
-```
-
-Add `--family results/paper_family_stress` only when optional family-stress
-outputs should be included.
-
-## Clean
-
-```bash
-scripts/clean_outputs.sh
-```
-
-Generated workloads and large outputs are ignored by git.
-
-## Expected Runtime Class
-
-- Smoke: intended as a quick local check.
-- Ablation/sensitivity: bounded grids; use them to verify artifact wiring before
-  launching larger experiments.
-- Main mixed-scale: can take substantially longer because it spans six scales
-  and ten seeds.  Run it on an otherwise quiet machine if runtime comparisons
-  matter.
-
-## Artifact Status
-
-This repository is currently a paper-scale experiment artifact candidate.  It is
-suitable for rebuilding the included clean experiment pipeline and launching the
-paper-scale grids, but public artifact claims should remain conservative until
-dataset-source notes, release visibility, and extended result review are
-finalized.
+`bash scripts/clean_outputs.sh` removes the build and smoke outputs and the
+local main mixed-scale run directory. Keep any results you want to retain before running
+it.

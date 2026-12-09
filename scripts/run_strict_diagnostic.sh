@@ -60,6 +60,7 @@ IFS=',' read -r -a seed_values <<< "$SEEDS"
 
 for scale in "${scale_values[@]}"; do
   for seed in "${seed_values[@]}"; do
+    run_one NOSF "$scale" "$seed"
     run_one GPOPS "$scale" "$seed"
     start_ms="$(python3 - <<'PY'
 import time
@@ -80,4 +81,4 @@ PY
 done
 
 python3 scripts/summarize_results.py "$OUT_DIR"
-python3 scripts/summarize_paper_results.py --strict-diagnostic "$OUT_DIR" --output results/paper_tables
+python3 scripts/summarize_paper_results.py --strict-diagnostic "$OUT_DIR" --output "$OUT_DIR/tables"

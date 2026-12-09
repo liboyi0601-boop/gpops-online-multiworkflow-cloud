@@ -1,0 +1,3 @@
+# Keep artifact checksums stable across checkouts.
+results/paper_tables/** text eol=lf
+results/manifests/** text eol=lf

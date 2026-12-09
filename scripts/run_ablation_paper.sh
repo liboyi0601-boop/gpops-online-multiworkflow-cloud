@@ -22,7 +22,7 @@ java -cp "build/classes:lib/*" main.Algorithm44PaperScaleMixedMainRunner \
   --resume
 
 python3 scripts/summarize_results.py "$OUT_DIR"
-python3 scripts/summarize_paper_results.py --ablation "$OUT_DIR" --output results/paper_tables
+python3 scripts/summarize_paper_results.py --ablation "$OUT_DIR" --output "$OUT_DIR/tables"
 
 cat >> "$OUT_DIR/algorithm44_summary.md" <<'EOF'
 

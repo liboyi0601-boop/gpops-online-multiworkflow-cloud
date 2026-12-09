@@ -1,60 +1,38 @@
-# GPOPS Algorithm
+# GPOPS in the public simulator
 
-## Problem Definition
+Scientific workflows arrive online as directed acyclic graphs. Each workflow
+has a deadline, and its tasks share a pool of heterogeneous virtual machines
+(VMs). The scheduler uses the current ready queue, VM state, deadlines, and
+estimates for execution and data transfer.
 
-We consider online multi-workflow DAG scheduling in an IaaS cloud.  Workflows
-arrive dynamically, each workflow has a deadline, and tasks must be mapped to
-heterogeneous virtual machines under billing-slot costs.  The scheduler cannot
-use future workflow arrivals or post-run outcomes.
+## One scheduling decision
 
-## Input and Output
+1. **Select a ready task.** Start from the NOSF reference task and compare
+   eligible alternatives using task-side deadline and downstream risk.
+2. **Construct a VM reference for that task.** The simulator builds VM
+   candidates from eligible existing VMs and the available new-VM types. The
+   NOSF rule selects the starting VM assignment.
+3. **Evaluate alternative VMs.** The main GPOPS mode scans the candidates for
+   the selected task, applies the admission checks, and compares the resource
+   scores. The score accounts for committed billing cost, deadline and
+   successor-path risks, contention for paid capacity, and residual-slot reuse.
+4. **Dispatch and update.** Applying the chosen assignment updates the simulator
+   state for the next decision.
 
-Input at each online decision point:
+The [candidate builder](../src/main/java/ScheduleAgorithm/CandidateVmSetBuilder.java)
+contains the existing-VM eligibility checks. The
+[scheduling policy](../src/main/java/ScheduleAgorithm/GlobalPotentialSchedulingPolicy.java)
+implements task selection, VM admission, and resource scoring. See the
+[formula notes](formulas.md) for the individual terms.
 
-- currently ready DAG tasks
-- active VM states
-- workflow deadlines and subdeadline pressure
-- billing slot state
-- task execution and transfer estimates
+## Cost of a decision
 
-Output:
+Task selection scans the ready queue. VM selection scans the candidates for the
+one selected task. Computing the opportunity term for an existing VM with paid
+capacity can itself inspect other ready tasks, so scoring cost depends on both
+the number of candidates and the size of the ready queue. The strict diagnostic
+mode uses a bounded VM candidate pool.
 
-- one online task-resource scheduling decision.
-
-## GPOPS Stages
-
-1. **Workflow/task potential initialization**: compute task-side urgency and
-   downstream risk from deadline pressure, positive tail risk, and critical
-   successor structure.
-2. **Task priority by risk potential**: prefer tasks whose delay increases
-   workflow-level positive violation risk.
-3. **Selected-task VM scan**: for the main `global-potential-42a-pareto-v1`
-   path, scan the full current-step VM candidate set for the selected task.
-   GPOPS does not enumerate every ready-task by VM pair globally.  The compact
-   bounded VM category pool is reserved for strict / diagnostic non-Pareto
-   variants.
-4. **Resource scoring by global potential**: score candidates with committed
-   incremental cost, paid residual reuse, finish risk, and resource opportunity
-   cost.
-5. **Feedback/update**: after an action is applied, VM and workflow state update
-   and the next online decision recomputes the potential.
-
-## Complexity
-
-Let `R` be the number of ready tasks and `M` be the number of current VM
-candidates for the selected task.  GPOPS is implemented as a two-stage
-approximation:
-
-```text
-O(R) task-potential scan + O(M) resource-potential scan for the selected task
-```
-
-It is not a full `O(R*M)` ready-task by VM joint enumeration policy in this
-version.  The main path therefore has higher runtime overhead than NOSF and
-RMWS-style, but the overhead is a current-step scan rather than a full rollout or
-future-aware oracle.
-
-## Claim Boundary
-
-GPOPS is an online scheduler.  It does not run PACM, HEPGA, PPO, Transformer, or
-future-aware rollout policies at runtime.
+The public runner labels the main GPOPS mode
+`global-potential-42a-pareto-v1`. Use the [baseline guide](baselines.md) for the
+other method keys.
