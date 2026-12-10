@@ -92,7 +92,7 @@
       "bytes": 62178
     },
     {
-      "path": "results/figures/main-scale.png",
+      "path": "results/figures/paper-main-scale.png",
       "sha256": "28e10eaaf85cdefc7008a99ac7d7569672cf8b40afa560d707d88bc691308d31",
       "bytes": 200878,
       "sourcePdf": "figures/gpops_main_scale_publication.pdf",
