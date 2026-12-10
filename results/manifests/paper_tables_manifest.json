@@ -93,8 +93,16 @@
     },
     {
       "path": "results/figures/main-scale.png",
-      "sha256": "1fa4359350a5dd20d35bbac91e6d40984a5f74c223d419cf617e84b994696b5f",
-      "bytes": 235477
+      "sha256": "28e10eaaf85cdefc7008a99ac7d7569672cf8b40afa560d707d88bc691308d31",
+      "bytes": 200878,
+      "sourcePdf": "figures/gpops_main_scale_publication.pdf",
+      "sourcePdfSha256": "d4ae2554d68ff6a9ef875d7049c639dfe7be81a7b283a96cc6e28361beb33a9b",
+      "legendOrder": [
+        "SMWDSA",
+        "NOSF",
+        "RMWS",
+        "GPOPS"
+      ]
     },
     {
       "path": "results/supplement/opportunity-by-seed.csv",

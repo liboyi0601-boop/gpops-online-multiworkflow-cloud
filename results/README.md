@@ -13,7 +13,7 @@ for the archived main experiment.
 | Parameter sensitivity and statistics | [Weight perturbations](paper_tables/table_weights.csv) and [paired tests](paper_tables/table_statistical_tests.csv) |
 | Auxiliary RMWS comparison | [Results for both RMWS implementations](paper_tables/table_rmws_comparison.csv) |
 
-The main figures include NOSF, RMWS, GPOPS, and SMWDSA. The archived tables
+The main figures include SMWDSA, NOSF, RMWS, and GPOPS. The archived tables
 also identify the separate `rmws-published` runs. Each method has 60 matched
 main cases, aggregated in ten independent seed blocks.
 

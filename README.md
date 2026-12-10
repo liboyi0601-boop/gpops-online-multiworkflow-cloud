@@ -9,7 +9,7 @@ the opportunity cost of consuming already-paid VM time that other ready tasks
 could use.
 
 The artifact includes the evaluated Java simulator, workflow templates,
-experiment runners, and archived results for **NOSF, RMWS, GPOPS, and SMWDSA**.
+experiment runners, and archived results for **SMWDSA, NOSF, RMWS, and GPOPS**.
 A separate RMWS reimplementation is included for the auxiliary comparison.
 
 [Quick start](#quick-start) · [Reproduce experiments](docs/reproducibility.md) · [Browse results](results/README.md) · [Cite the software](#citation)
@@ -35,7 +35,7 @@ are written to `outputs/smoke/`.
 
 ![Rental cost, positive deadline violation, and deadline-miss ratio across workflow scales](results/figures/main-scale.png)
 
-The curves summarize ten matched seeds per workflow scale. Each method runs
+The bars summarize ten matched seeds per workflow scale. Each method runs
 on the same inputs at 30, 50, 100, 200, 500, and 1,000 workflows.
 
 | Goal | Start here |
