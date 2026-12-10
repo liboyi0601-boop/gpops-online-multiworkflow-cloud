@@ -33,7 +33,7 @@ are written to `outputs/smoke/`.
 
 ## Experiments and results
 
-![Rental cost, positive deadline violation, and deadline-miss ratio across workflow scales](results/figures/main-scale.png)
+![Rental cost, positive deadline violation, and deadline-miss ratio across workflow scales](results/figures/paper-main-scale.png)
 
 The bars summarize ten matched seeds per workflow scale. Each method runs
 on the same inputs at 30, 50, 100, 200, 500, and 1,000 workflows.

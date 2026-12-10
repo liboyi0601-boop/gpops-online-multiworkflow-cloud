@@ -7,7 +7,7 @@ for the archived main experiment.
 
 | Study | Archived outputs |
 | --- | --- |
-| Main mixed-scale comparison | [By scale](paper_tables/table_main_by_scale.csv), [overall](paper_tables/table_main_overall.csv), and [figure](figures/main-scale.png) |
+| Main mixed-scale comparison | [By scale](paper_tables/table_main_by_scale.csv), [overall](paper_tables/table_main_overall.csv), and [figure](figures/paper-main-scale.png) |
 | Component and flow ablation | [Components](paper_tables/table_ablation.csv) and [flows](paper_tables/table_flows.csv) |
 | Environmental sensitivity | [Execution time](paper_tables/table_sensitivity_alpha.csv), [transfer size](paper_tables/table_sensitivity_beta.csv), [deadline factor](paper_tables/table_sensitivity_gamma.csv), and [arrival rate](paper_tables/table_arrival_sensitivity.csv) |
 | Parameter sensitivity and statistics | [Weight perturbations](paper_tables/table_weights.csv) and [paired tests](paper_tables/table_statistical_tests.csv) |
