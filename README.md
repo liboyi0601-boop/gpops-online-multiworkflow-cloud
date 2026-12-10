@@ -12,7 +12,7 @@ The artifact includes the evaluated Java simulator, workflow templates,
 experiment runners, and archived results for **SMWDSA, NOSF, RMWS, and GPOPS**.
 A separate RMWS reimplementation is included for the auxiliary comparison.
 
-[Quick start](#quick-start) · [Reproduce experiments](docs/reproducibility.md) · [Browse results](results/README.md) · [Cite the software](#citation)
+[Paper (PDF)](paper/GPOPS-manuscript-R2.pdf) · [Quick start](#quick-start) · [Reproduce experiments](docs/reproducibility.md) · [Browse results](results/README.md) · [Cite the software](#citation)
 
 ## Quick start
 
